@@ -1,0 +1,5 @@
+spring:
+  application:
+    name: maritime-api
+server:
+  port: 8080
