@@ -1,0 +1,8 @@
+region:
+  id: gulf-of-finland
+  displayName: Gulf of Finland
+  boundingBoxes:
+    - [[59.0, 22.5], [60.8, 30.5]] # [[minLat, minLon], [maxLat, maxLon]]
+  h3Resolution: 7
+  portRadiusKm: 5
+  timezone: Europe/Helsinki

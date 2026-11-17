@@ -3,7 +3,7 @@ plugins {
     alias(libs.plugins.spring.boot) apply false
 }
 
-group = "org.maritime"
+group = "dev.maritime"
 version = "1.0-SNAPSHOT"
 
 repositories {
