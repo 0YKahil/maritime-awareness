@@ -1,0 +1,28 @@
+package dev.maritime.common.config;
+
+import java.time.Duration;
+
+public record PipelineConfig(
+        Watermark watermark,
+        Windows windows,
+        Detectors detectors,
+        Sanctions sanctions,
+        StateTtl stateTtl,
+        Redis redis) {
+
+    public record Watermark(Duration maxOutOfOrderness, Duration idleTimeout) {}
+
+    public record Windows(Duration density, Duration allowedLateness) {}
+
+    public record Detectors(AisGap aisGap, Loitering loitering) {}
+
+    public record AisGap(Duration minGap, double minPriorSpeedKn, boolean requireCoverage) {}
+
+    public record Loitering(double maxSpeedKn, Duration minDuration, double maxRadiusKm) {}
+
+    public record Sanctions(double nameMatchMinScore) {}
+
+    public record StateTtl(Duration vessel) {}
+
+    public record Redis(Duration vesselTtl, Duration staleCleanupEvery, int eventsStreamMaxLen) {}
+}
