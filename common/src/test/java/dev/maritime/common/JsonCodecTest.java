@@ -50,6 +50,15 @@ class JsonCodecTest {
     }
 
     @Test
+    void heartbeatRoundTrip() {
+        var withMessage = new Heartbeat("digitraffic", "abc", 1_000, 10_000, true, 42, 990L);
+        var beforeFirstMessage = new Heartbeat("digitraffic", "abc", 1_000, 10_000, false, 0, null);
+
+        assertEquals(withMessage, codec.heartbeatFromJson(codec.toJson(withMessage)));
+        assertEquals(beforeFirstMessage, codec.heartbeatFromJson(codec.toJson(beforeFirstMessage)));
+    }
+
+    @Test
     void malformedJsonIsRejected() {
         assertThrows(UncheckedIOException.class, () -> codec.fromJson("{not json"));
     }

@@ -1,6 +1,6 @@
 package dev.maritime.common.config;
 
-/** Edges are inclusive. Boxes crossing the antimeridian are not supported. */
+/** Lat/lon rectangle, edges inclusive. */
 public record BoundingBox(double minLat, double minLon, double maxLat, double maxLon) {
 
     public BoundingBox {

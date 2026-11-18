@@ -16,9 +16,7 @@ import java.time.Duration;
 import java.time.ZoneId;
 import java.util.regex.Pattern;
 
-/**
- * Reads {@code <configDir>/regions/<regionId>.yaml} and {@code <configDir>/pipeline.yaml}.
- */
+/** Loads the region and pipeline YAML files. */
 public final class ConfigLoader {
 
     public static final Path DEFAULT_CONFIG_DIR = Path.of("config");
@@ -79,7 +77,6 @@ public final class ConfigLoader {
         };
     }
 
-    /** YAML form: {@code [[minLat, minLon], [maxLat, maxLon]]}. */
     private static final class BoundingBoxDeserializer extends JsonDeserializer<BoundingBox> {
         @Override
         public BoundingBox deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {

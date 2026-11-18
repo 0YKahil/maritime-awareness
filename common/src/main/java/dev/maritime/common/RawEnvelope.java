@@ -2,9 +2,7 @@ package dev.maritime.common;
 
 import java.util.Objects;
 
-/**
- * One message as received by the ingestor. {@code payload} is the original JSON
- */
+/** A raw message from the feed, payload untouched. */
 public record RawEnvelope(
         String source,
         String mqttTopic,
@@ -20,7 +18,6 @@ public record RawEnvelope(
         Objects.requireNonNull(mqttTopic, "mqttTopic");
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(payload, "payload");
-        // STATUS messages (vessels-v2/status) are not about a vessel, so they have no MMSI
         if (kind != Kind.STATUS) {
             Objects.requireNonNull(mmsi, "mmsi");
         }
