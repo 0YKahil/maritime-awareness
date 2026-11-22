@@ -5,6 +5,10 @@ hivemq-mqtt = "1.4.2"
 kafka = "4.4.0"
 slf4j = "2.0.20"
 logback = "1.6.8"
+flink = "2.3.1"
+flink-kafka = "5.1.0-2.3"
+log4j = "2.26.1"
+shadow = "9.6.1"
 
 [libraries]
 jackson-bom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson" }
@@ -15,6 +19,14 @@ hivemq-mqtt-client-websocket = { module = "com.hivemq:hivemq-mqtt-client-websock
 kafka-clients = { module = "org.apache.kafka:kafka-clients", version.ref = "kafka" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+flink-streaming-java = { module = "org.apache.flink:flink-streaming-java", version.ref = "flink" }
+flink-clients = { module = "org.apache.flink:flink-clients", version.ref = "flink" }
+flink-connector-base = { module = "org.apache.flink:flink-connector-base", version.ref = "flink" }
+flink-connector-kafka = { module = "org.apache.flink:flink-connector-kafka", version.ref = "flink-kafka" }
+flink-test-utils = { module = "org.apache.flink:flink-test-utils", version.ref = "flink" }
+log4j-slf4j2-impl = { module = "org.apache.logging.log4j:log4j-slf4j2-impl", version.ref = "log4j" }
+log4j-core = { module = "org.apache.logging.log4j:log4j-core", version.ref = "log4j" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }

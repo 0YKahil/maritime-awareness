@@ -1,6 +1,7 @@
 plugins {
     id("java")
     alias(libs.plugins.spring.boot) apply false
+    alias(libs.plugins.shadow) apply false
 }
 
 group = "dev.maritime"
