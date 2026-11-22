@@ -3,6 +3,7 @@ package dev.maritime.ingestor;
 import dev.maritime.common.Heartbeat;
 import dev.maritime.common.JsonCodec;
 import dev.maritime.common.RawEnvelope;
+import dev.maritime.common.Topics;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
@@ -12,9 +13,6 @@ import java.util.function.Consumer;
 
 /** Filters messages by region and sends them to Kafka. */
 final class Ingestor implements Consumer<RawEnvelope> {
-
-    static final String RAW_TOPIC = "ais.raw";
-    static final String HEARTBEAT_TOPIC = "ais.ingest.heartbeat";
 
     private static final Logger log = LoggerFactory.getLogger(Ingestor.class);
 
@@ -44,20 +42,20 @@ final class Ingestor implements Consumer<RawEnvelope> {
             case KEEP -> { }
         }
 
-        var record = new ProducerRecord<>(RAW_TOPIC, null, envelope.receivedAtMs(), envelope.mmsi(), codec.toJson(envelope));
+        var record = new ProducerRecord<>(Topics.RAW, null, envelope.receivedAtMs(), envelope.mmsi(), codec.toJson(envelope));
         stats.sent.increment();
         producer.send(record, (metadata, error) -> {
             if (error == null) {
                 stats.acked.increment();
             } else {
                 stats.sendErrors.increment();
-                log.warn("Send to {} failed for MMSI {}: {}", RAW_TOPIC, envelope.mmsi(), error.toString());
+                log.warn("Send to {} failed for MMSI {}: {}", Topics.RAW, envelope.mmsi(), error.toString());
             }
         });
     }
 
     void sendHeartbeat(Heartbeat heartbeat) {
-        producer.send(new ProducerRecord<>(HEARTBEAT_TOPIC, null, heartbeat.sentAtMs(), heartbeat.source(), codec.toJson(heartbeat)),
+        producer.send(new ProducerRecord<>(Topics.HEARTBEAT, null, heartbeat.sentAtMs(), heartbeat.source(), codec.toJson(heartbeat)),
                 (metadata, error) -> {
                     if (error != null) {
                         log.warn("Heartbeat send failed: {}", error.toString());

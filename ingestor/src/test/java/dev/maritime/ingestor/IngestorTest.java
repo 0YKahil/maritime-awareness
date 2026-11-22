@@ -4,6 +4,7 @@ import dev.maritime.common.Heartbeat;
 import dev.maritime.common.JsonCodec;
 import dev.maritime.common.RawEnvelope;
 import dev.maritime.common.RawEnvelope.Kind;
+import dev.maritime.common.Topics;
 import org.apache.kafka.clients.producer.MockProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringSerializer;
@@ -28,7 +29,7 @@ class IngestorTest {
         ingestor.accept(env);
 
         ProducerRecord<String, String> record = producer.history().getFirst();
-        assertEquals(Ingestor.RAW_TOPIC, record.topic());
+        assertEquals(Topics.RAW, record.topic());
         assertEquals("230123456", record.key());
         assertEquals(env.receivedAtMs(), record.timestamp());
         assertEquals(env, codec.fromJson(record.value()));
@@ -65,7 +66,7 @@ class IngestorTest {
         ingestor.sendHeartbeat(heartbeat);
 
         ProducerRecord<String, String> record = producer.history().getFirst();
-        assertEquals(Ingestor.HEARTBEAT_TOPIC, record.topic());
+        assertEquals(Topics.HEARTBEAT, record.topic());
         assertEquals("digitraffic", record.key());
         assertEquals(5_000L, record.timestamp());
         assertEquals(heartbeat, codec.heartbeatFromJson(record.value()));

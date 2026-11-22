@@ -5,27 +5,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.UncheckedIOException;
 
+/** Converts project records to and from JSON. Thread-safe. */
 public final class JsonCodec {
 
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public String toJson(RawEnvelope envelope) {
-        return write(envelope);
-    }
-
-    public String toJson(Heartbeat heartbeat) {
-        return write(heartbeat);
-    }
-
-    public RawEnvelope fromJson(String json) {
-        return read(json, RawEnvelope.class);
-    }
-
-    public Heartbeat heartbeatFromJson(String json) {
-        return read(json, Heartbeat.class);
-    }
-
-    private String write(Object value) {
+    public String toJson(Object value) {
         try {
             return mapper.writeValueAsString(value);
         } catch (JsonProcessingException e) {
@@ -33,11 +18,19 @@ public final class JsonCodec {
         }
     }
 
-    private <T> T read(String json, Class<T> type) {
+    public <T> T fromJson(String json, Class<T> type) {
         try {
             return mapper.readValue(json, type);
         } catch (JsonProcessingException e) {
             throw new UncheckedIOException("Cannot parse " + type.getSimpleName(), e);
         }
+    }
+
+    public RawEnvelope fromJson(String json) {
+        return fromJson(json, RawEnvelope.class);
+    }
+
+    public Heartbeat heartbeatFromJson(String json) {
+        return fromJson(json, Heartbeat.class);
     }
 }
