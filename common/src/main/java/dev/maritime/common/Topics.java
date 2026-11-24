@@ -8,6 +8,7 @@ public final class Topics {
     public static final String POSITIONS_CLEAN = "ais.positions.clean";
     public static final String STATIC_CLEAN = "ais.static.clean";
     public static final String QUARANTINE = "ais.quarantine";
+    public static final String POSITIONS_ENRICHED = "ais.positions.enriched";
 
     private Topics() {}
 }

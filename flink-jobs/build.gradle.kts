@@ -38,6 +38,8 @@ dependencies {
     testImplementation(libs.flink.clients)
     testImplementation(libs.flink.connector.base)
     testImplementation(libs.flink.test.utils)
+    testImplementation(variantOf(libs.flink.streaming.java) { classifier("tests") })
+    testImplementation(variantOf(libs.flink.runtime) { classifier("tests") })
     testImplementation(platform("org.junit:junit-bom:6.0.0"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

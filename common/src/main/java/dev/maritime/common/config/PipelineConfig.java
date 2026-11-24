@@ -4,6 +4,7 @@ import java.time.Duration;
 
 public record PipelineConfig(
         Watermark watermark,
+        Vessel vessel,
         Windows windows,
         Detectors detectors,
         Sanctions sanctions,
@@ -11,6 +12,8 @@ public record PipelineConfig(
         Redis redis) {
 
     public record Watermark(Duration maxOutOfOrderness, Duration idleTimeout) {}
+
+    public record Vessel(double maxImpliedSpeedKn) {}
 
     public record Windows(Duration density, Duration allowedLateness) {}
 

@@ -8,4 +8,4 @@ param(
 & "$PSScriptRoot\..\gradlew.bat" -p "$PSScriptRoot\.." :flink-jobs:shadowJar -q
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
-docker exec jobmanager flink run -d -c $JobClass /jobs/flink-jobs-1.0-SNAPSHOT-all.jar --bootstrap-servers kafka:19092 @JobArgs
+docker exec jobmanager flink run -d -c $JobClass /jobs/flink-jobs-1.0-SNAPSHOT-all.jar --bootstrap-servers kafka:19092 --config-dir /config @JobArgs

@@ -10,5 +10,8 @@ public enum QuarantineReason {
     LAT_OUT_OF_RANGE,
     LON_OUT_OF_RANGE,
     FUTURE_TIMESTAMP,
-    STALE_TIMESTAMP
+    STALE_TIMESTAMP,
+    OUT_OF_ORDER,
+    DUPLICATE,
+    IMPOSSIBLE_JUMP
 }

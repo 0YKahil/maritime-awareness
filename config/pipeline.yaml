@@ -1,6 +1,8 @@
 watermark:
   maxOutOfOrderness: 60s
   idleTimeout: 2m
+vessel:
+  maxImpliedSpeedKn: 50
 windows:
   density: 5m
   allowedLateness: 10m

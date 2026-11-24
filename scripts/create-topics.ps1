@@ -18,7 +18,7 @@ docker exec $Kafka $Tool --bootstrap-server $Bootstrap `
   --config retention.ms=-1 `
   --config compression.type=producer
 
-foreach ($topic in "ais.positions.clean", "ais.static.clean", "ais.quarantine") {
+foreach ($topic in "ais.positions.clean", "ais.static.clean", "ais.quarantine", "ais.positions.enriched") {
   docker exec $Kafka $Tool --bootstrap-server $Bootstrap `
     --create --if-not-exists --topic $topic `
     --partitions 6 --replication-factor 1 `
