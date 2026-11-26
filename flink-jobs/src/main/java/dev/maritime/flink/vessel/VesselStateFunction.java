@@ -1,40 +1,52 @@
 package dev.maritime.flink.vessel;
 
 import dev.maritime.common.Geo;
+import dev.maritime.common.Grid;
 import dev.maritime.common.ais.EnrichedPosition;
 import dev.maritime.common.ais.Position;
 import dev.maritime.common.ais.QuarantineReason;
 import dev.maritime.common.ais.Quarantined;
 import dev.maritime.common.ais.StaticInfo;
+import dev.maritime.flink.gap.GapSettings;
+import dev.maritime.flink.gap.GapSignal;
 import org.apache.flink.api.common.functions.OpenContext;
 import org.apache.flink.api.common.state.StateTtlConfig;
 import org.apache.flink.api.common.state.ValueState;
 import org.apache.flink.api.common.state.ValueStateDescriptor;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
+import org.apache.flink.metrics.Counter;
 import org.apache.flink.streaming.api.functions.co.KeyedCoProcessFunction;
 import org.apache.flink.util.Collector;
 import org.apache.flink.util.OutputTag;
 
 import java.time.Duration;
 
-/** Keeps each vessel's last good position and latest static info, rejecting out-of-order and impossible positions. */
+/** Keeps each vessel's last good position and latest static info, rejects impossible positions and signals AIS gaps. */
 public class VesselStateFunction extends KeyedCoProcessFunction<String, Position, StaticInfo, EnrichedPosition> {
 
     public static final OutputTag<Quarantined> QUARANTINE = new OutputTag<>("vessel-quarantine", TypeInformation.of(Quarantined.class));
+    public static final OutputTag<GapSignal> GAPS = new OutputTag<>("gap-signals", TypeInformation.of(GapSignal.class));
 
     static final double MIN_JUMP_NM = 0.1;
 
     private final double maxImpliedSpeedKn;
     private final Duration stateTtl;
+    private final GapSettings gaps;
 
     private transient ValueState<Position> lastGood;
     private transient ValueState<Position> lastRejected;
     private transient ValueState<StaticInfo> lastStatic;
     private transient ValueState<Long> cleanupTimer;
+    private transient ValueState<Long> gapTimer;
+    private transient ValueState<GapSignal> openGap;
 
-    public VesselStateFunction(double maxImpliedSpeedKn, Duration stateTtl) {
+    private transient Counter gapCandidates;
+    private transient Counter leftRegion;
+
+    public VesselStateFunction(double maxImpliedSpeedKn, Duration stateTtl, GapSettings gaps) {
         this.maxImpliedSpeedKn = maxImpliedSpeedKn;
         this.stateTtl = stateTtl;
+        this.gaps = gaps;
     }
 
     @Override
@@ -44,6 +56,10 @@ public class VesselStateFunction extends KeyedCoProcessFunction<String, Position
         lastRejected = getRuntimeContext().getState(withTtl(new ValueStateDescriptor<>("lastRejected", Position.class), ttl));
         lastStatic = getRuntimeContext().getState(withTtl(new ValueStateDescriptor<>("lastStatic", StaticInfo.class), ttl));
         cleanupTimer = getRuntimeContext().getState(new ValueStateDescriptor<>("cleanupTimer", Long.class));
+        gapTimer = getRuntimeContext().getState(new ValueStateDescriptor<>("gapTimer", Long.class));
+        openGap = getRuntimeContext().getState(new ValueStateDescriptor<>("openGap", GapSignal.class));
+        gapCandidates = getRuntimeContext().getMetricGroup().counter("gapCandidates");
+        leftRegion = getRuntimeContext().getMetricGroup().counter("gapsLeftRegion");
     }
 
     @Override
@@ -69,6 +85,8 @@ public class VesselStateFunction extends KeyedCoProcessFunction<String, Position
         lastGood.update(p);
         lastRejected.clear();
         out.collect(EnrichedPosition.of(p, lastStatic.value()));
+        closeOpenGap(ctx, p);
+        resetGapTimer(ctx, p);
         resetCleanupTimer(ctx, p.eventTimeMs());
     }
 
@@ -83,12 +101,61 @@ public class VesselStateFunction extends KeyedCoProcessFunction<String, Position
 
     @Override
     public void onTimer(long timestamp, OnTimerContext ctx, Collector<EnrichedPosition> out) throws Exception {
-        Long scheduled = cleanupTimer.value();
-        if (scheduled != null && scheduled == timestamp) {
+        Long gapAt = gapTimer.value();
+        if (gapAt != null && gapAt == timestamp) {
+            gapTimer.clear();
+            openGap(ctx);
+        }
+        Long cleanupAt = cleanupTimer.value();
+        if (cleanupAt != null && cleanupAt == timestamp) {
             lastGood.clear();
             lastRejected.clear();
             lastStatic.clear();
             cleanupTimer.clear();
+            openGap.clear();
+            if (gapTimer.value() != null) {
+                ctx.timerService().deleteEventTimeTimer(gapTimer.value());
+                gapTimer.clear();
+            }
+        }
+    }
+
+    private void openGap(OnTimerContext ctx) throws Exception {
+        Position last = lastGood.value();
+        if (last == null) {
+            return;
+        }
+        if (gaps.distanceToRegionEdgeKm(last.lat(), last.lon()) < gaps.edgeMarginKm()) {
+            leftRegion.inc();
+            return;
+        }
+        StaticInfo info = lastStatic.value();
+        GapSignal signal = new GapSignal(GapSignal.Kind.OPEN, last.mmsi() + "-" + last.eventTimeMs(), last.mmsi(),
+                info == null ? null : info.name(), Grid.cell(last.lat(), last.lon()), last.eventTimeMs(),
+                last.lat(), last.lon(), last.sogKn(), last.rawRef(), null, null, null, null);
+        openGap.update(signal);
+        gapCandidates.inc();
+        ctx.output(GAPS, signal);
+    }
+
+    private void closeOpenGap(Context ctx, Position p) throws Exception {
+        GapSignal open = openGap.value();
+        if (open != null) {
+            ctx.output(GAPS, open.closedAt(p.eventTimeMs(), p.lat(), p.lon(), p.rawRef()));
+            openGap.clear();
+        }
+    }
+
+    private void resetGapTimer(Context ctx, Position p) throws Exception {
+        Long previous = gapTimer.value();
+        if (previous != null) {
+            ctx.timerService().deleteEventTimeTimer(previous);
+            gapTimer.clear();
+        }
+        if (p.sogKn() != null && p.sogKn() > gaps.minPriorSpeedKn()) {
+            long at = p.eventTimeMs() + gaps.minGapMs();
+            ctx.timerService().registerEventTimeTimer(at);
+            gapTimer.update(at);
         }
     }
 

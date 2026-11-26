@@ -19,7 +19,8 @@ public record PipelineConfig(
 
     public record Detectors(AisGap aisGap, Loitering loitering) {}
 
-    public record AisGap(Duration minGap, double minPriorSpeedKn, boolean requireCoverage) {}
+    public record AisGap(Duration minGap, double minPriorSpeedKn, double edgeMarginKm, boolean requireCoverage,
+                         Duration coverageWindow, int coverageMinVessels, double coverageMinFraction, Duration decisionSlack) {}
 
     public record Loitering(double maxSpeedKn, Duration minDuration, double maxRadiusKm) {}
 

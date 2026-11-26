@@ -1,5 +1,6 @@
 package dev.maritime.flink.vessel;
 
+import dev.maritime.common.Grid;
 import dev.maritime.common.Topics;
 import dev.maritime.common.ais.EnrichedPosition;
 import dev.maritime.common.ais.Position;
@@ -7,6 +8,10 @@ import dev.maritime.common.ais.Quarantined;
 import dev.maritime.common.ais.StaticInfo;
 import dev.maritime.common.config.ConfigLoader;
 import dev.maritime.common.config.MaritimeConfig;
+import dev.maritime.common.event.Event;
+import dev.maritime.flink.gap.CellPing;
+import dev.maritime.flink.gap.CoverageCheckFunction;
+import dev.maritime.flink.gap.GapSettings;
 import dev.maritime.flink.JobArgs;
 import dev.maritime.flink.kafka.EventTime;
 import dev.maritime.flink.kafka.KafkaIO;
@@ -17,7 +22,7 @@ import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 
 import java.nio.file.Path;
 
-/** Per-vessel state: joins clean positions with static info and filters impossible positions. */
+/** Per-vessel state, position/static join, and AIS gap detection with a coverage check. */
 public final class VesselJob {
 
     public static void main(String[] argv) throws Exception {
@@ -25,6 +30,7 @@ public final class VesselJob {
         String bootstrap = args.bootstrapServers();
         String groupId = args.get("group-id", "vessel-job");
         MaritimeConfig config = ConfigLoader.load(Path.of(args.get("config-dir", "config")), args.get("region", "gulf-of-finland"));
+        GapSettings gaps = GapSettings.from(config);
         var watermarks = EventTime.fromKafkaTimestamp(config.pipeline().watermark().maxOutOfOrderness(), config.pipeline().watermark().idleTimeout());
 
         var env = StreamExecutionEnvironment.getExecutionEnvironment();
@@ -43,7 +49,7 @@ public final class VesselJob {
 
         SingleOutputStreamOperator<EnrichedPosition> enriched = positions.keyBy(Position::mmsi)
                 .connect(statics.keyBy(StaticInfo::mmsi))
-                .process(new VesselStateFunction(config.pipeline().vessel().maxImpliedSpeedKn(), config.pipeline().stateTtl().vessel()))
+                .process(new VesselStateFunction(config.pipeline().vessel().maxImpliedSpeedKn(), config.pipeline().stateTtl().vessel(), gaps))
                 .uid("vessel-state").name("vessel state");
 
         enriched.sinkTo(KafkaIO.<EnrichedPosition>jsonSink(bootstrap, Topics.POSITIONS_ENRICHED,
@@ -52,6 +58,18 @@ public final class VesselJob {
         enriched.getSideOutput(VesselStateFunction.QUARANTINE)
                 .sinkTo(KafkaIO.<Quarantined>jsonSink(bootstrap, Topics.QUARANTINE, Quarantined::mmsi, Quarantined::receivedAtMs))
                 .uid("vessel-quarantine-sink").name(Topics.QUARANTINE);
+
+        DataStream<CellPing> pings = enriched
+                .map(e -> new CellPing(Grid.cell(e.position().lat(), e.position().lon()), e.position().mmsi(), e.position().eventTimeMs()))
+                .returns(CellPing.class)
+                .uid("cell-pings").name("cell pings");
+        DataStream<Event> events = pings.keyBy(CellPing::cell)
+                .connect(enriched.getSideOutput(VesselStateFunction.GAPS).keyBy(s -> s.cell()))
+                .process(new CoverageCheckFunction(gaps))
+                .uid("coverage-check").name("coverage check");
+        events.sinkTo(KafkaIO.<Event>jsonSink(bootstrap, Topics.EVENTS, Event::mmsi,
+                        e -> e.endMs() == null ? e.startMs() : e.endMs()))
+                .uid("events-sink").name(Topics.EVENTS);
 
         env.execute("vessel-job");
     }

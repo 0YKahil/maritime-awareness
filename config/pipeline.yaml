@@ -10,7 +10,12 @@ detectors:
   aisGap:
     minGap: 2h
     minPriorSpeedKn: 3
-    requireCoverage: true    # only flag gaps where receivers were demonstrably working
+    edgeMarginKm: 5
+    requireCoverage: true
+    coverageWindow: 5m
+    coverageMinVessels: 1
+    coverageMinFraction: 0.8
+    decisionSlack: 15m
   loitering:
     maxSpeedKn: 2
     minDuration: 3h

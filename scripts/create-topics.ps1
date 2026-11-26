@@ -4,6 +4,7 @@ $Kafka     = "kafka"
 $Tool      = "/opt/kafka/bin/kafka-topics.sh"
 $Bootstrap = "localhost:9092"
 $SevenDays = 604800000
+$ThirtyDays = 2592000000
 
 docker exec $Kafka $Tool --bootstrap-server $Bootstrap `
   --create --if-not-exists --topic ais.raw `
@@ -24,3 +25,8 @@ foreach ($topic in "ais.positions.clean", "ais.static.clean", "ais.quarantine", 
     --partitions 6 --replication-factor 1 `
     --config retention.ms=$SevenDays
 }
+
+docker exec $Kafka $Tool --bootstrap-server $Bootstrap `
+  --create --if-not-exists --topic events `
+  --partitions 6 --replication-factor 1 `
+  --config retention.ms=$ThirtyDays
