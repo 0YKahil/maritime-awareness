@@ -30,3 +30,8 @@ docker exec $Kafka $Tool --bootstrap-server $Bootstrap `
   --create --if-not-exists --topic events `
   --partitions 6 --replication-factor 1 `
   --config retention.ms=$ThirtyDays
+
+docker exec $Kafka $Tool --bootstrap-server $Bootstrap `
+  --create --if-not-exists --topic ref.sanctions `
+  --partitions 1 --replication-factor 1 `
+  --config cleanup.policy=compact

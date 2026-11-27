@@ -10,6 +10,7 @@ public final class Topics {
     public static final String QUARANTINE = "ais.quarantine";
     public static final String POSITIONS_ENRICHED = "ais.positions.enriched";
     public static final String EVENTS = "events";
+    public static final String REF_SANCTIONS = "ref.sanctions";
 
     private Topics() {}
 }
