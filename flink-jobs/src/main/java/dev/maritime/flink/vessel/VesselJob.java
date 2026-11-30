@@ -15,14 +15,18 @@ import dev.maritime.flink.gap.GapSettings;
 import dev.maritime.flink.JobArgs;
 import dev.maritime.flink.kafka.EventTime;
 import dev.maritime.flink.kafka.KafkaIO;
+import dev.maritime.flink.kafka.NoEventTime;
 import dev.maritime.flink.kafka.ParseJson;
+import dev.maritime.flink.sanctions.SanctionsFunction;
+import dev.maritime.flink.sanctions.SanctionsUpdate;
+import dev.maritime.flink.sanctions.SanctionsUpdateDeserializer;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.datastream.SingleOutputStreamOperator;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 
 import java.nio.file.Path;
 
-/** Per-vessel state, position/static join, and AIS gap detection with a coverage check. */
+/** Per-vessel state, position/static join, AIS gap detection and sanctions matching. */
 public final class VesselJob {
 
     public static void main(String[] argv) throws Exception {
@@ -63,11 +67,21 @@ public final class VesselJob {
                 .map(e -> new CellPing(Grid.cell(e.position().lat(), e.position().lon()), e.position().mmsi(), e.position().eventTimeMs()))
                 .returns(CellPing.class)
                 .uid("cell-pings").name("cell pings");
-        DataStream<Event> events = pings.keyBy(CellPing::cell)
+        DataStream<Event> gapEvents = pings.keyBy(CellPing::cell)
                 .connect(enriched.getSideOutput(VesselStateFunction.GAPS).keyBy(s -> s.cell()))
                 .process(new CoverageCheckFunction(gaps))
                 .uid("coverage-check").name("coverage check");
-        events.sinkTo(KafkaIO.<Event>jsonSink(bootstrap, Topics.EVENTS, Event::mmsi,
+        var sanctions = env
+                .fromSource(KafkaIO.referenceSource(bootstrap, groupId + "-ref", Topics.REF_SANCTIONS, new SanctionsUpdateDeserializer()),
+                        NoEventTime.<SanctionsUpdate>alwaysMax(), Topics.REF_SANCTIONS)
+                .uid("sanctions-source")
+                .broadcast(SanctionsFunction.SANCTIONS);
+        DataStream<Event> sanctionEvents = enriched.keyBy(e -> e.position().mmsi())
+                .connect(sanctions)
+                .process(new SanctionsFunction(config.pipeline().sanctions().nameMatchMinScore(), config.pipeline().stateTtl().vessel()))
+                .uid("sanctions-match").name("sanctions match");
+
+        gapEvents.union(sanctionEvents).sinkTo(KafkaIO.<Event>jsonSink(bootstrap, Topics.EVENTS, Event::mmsi,
                         e -> e.endMs() == null ? e.startMs() : e.endMs()))
                 .uid("events-sink").name(Topics.EVENTS);
 

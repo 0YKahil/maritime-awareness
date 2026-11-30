@@ -1,6 +1,7 @@
 [versions]
 spring-boot = "4.1.1"
 jackson = "2.23.0"
+commons-text = "1.15.0"
 hivemq-mqtt = "1.4.2"
 kafka = "4.4.0"
 slf4j = "2.0.20"
@@ -15,6 +16,7 @@ jackson-bom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jac
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind" }
 jackson-dataformat-yaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml" }
 jackson-dataformat-csv = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-csv" }
+commons-text = { module = "org.apache.commons:commons-text", version.ref = "commons-text" }
 hivemq-mqtt-client = { module = "com.hivemq:hivemq-mqtt-client", version.ref = "hivemq-mqtt" }
 hivemq-mqtt-client-websocket = { module = "com.hivemq:hivemq-mqtt-client-websocket", version.ref = "hivemq-mqtt" }
 kafka-clients = { module = "org.apache.kafka:kafka-clients", version.ref = "kafka" }

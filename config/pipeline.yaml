@@ -21,7 +21,7 @@ detectors:
     minDuration: 3h
     maxRadiusKm: 2
 sanctions:
-  nameMatchMinScore: 0.9     # name-only matches stay low confidence regardless
+  nameMatchMinScore: 0.92
 stateTtl:
   vessel: 7d
 redis:
