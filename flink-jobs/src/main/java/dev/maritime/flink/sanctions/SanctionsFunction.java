@@ -2,6 +2,9 @@ package dev.maritime.flink.sanctions;
 
 import dev.maritime.common.JsonCodec;
 import dev.maritime.common.ais.EnrichedPosition;
+import dev.maritime.common.ais.Flags;
+import dev.maritime.common.ontology.Vessel;
+import dev.maritime.flink.identity.VesselUpdate;
 import dev.maritime.common.event.Event;
 import dev.maritime.common.sanctions.SanctionsEntry;
 import dev.maritime.common.sanctions.SanctionsMatch;
@@ -14,28 +17,32 @@ import org.apache.flink.api.common.state.ReadOnlyBroadcastState;
 import org.apache.flink.api.common.state.StateTtlConfig;
 import org.apache.flink.api.common.state.ValueState;
 import org.apache.flink.api.common.state.ValueStateDescriptor;
+import org.apache.flink.api.common.typeinfo.TypeInformation;
 import org.apache.flink.api.common.typeinfo.Types;
 import org.apache.flink.metrics.Counter;
 import org.apache.flink.streaming.api.functions.co.KeyedBroadcastProcessFunction;
 import org.apache.flink.util.Collector;
+import org.apache.flink.util.OutputTag;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
-/** Matches each vessel against the broadcast sanctions list when its identity or the list changes, and alerts once per day. */
+/** Matches each vessel against the broadcast sanctions list when its identity or the list changes, alerts once per day, and publishes Vessel objects. */
 public class SanctionsFunction extends KeyedBroadcastProcessFunction<String, EnrichedPosition, SanctionsUpdate, Event> {
 
     public static final MapStateDescriptor<String, String> SANCTIONS =
             new MapStateDescriptor<>("sanctions", Types.STRING, Types.STRING);
-
-    private static final long DAY_MS = Duration.ofDays(1).toMillis();
+    public static final OutputTag<VesselUpdate> VESSELS = new OutputTag<>("vessels", TypeInformation.of(VesselUpdate.class));
 
     private final double nameMinScore;
     private final Duration stateTtl;
 
     private transient ValueStateDescriptor<VesselSanctions> vesselDescriptor;
     private transient ValueState<VesselSanctions> vessel;
+    private transient ValueState<Vessel> published;
     private transient SanctionsMatcher matcher;
     private transient JsonCodec codec;
 
@@ -52,6 +59,9 @@ public class SanctionsFunction extends KeyedBroadcastProcessFunction<String, Enr
         vesselDescriptor = new ValueStateDescriptor<>("vesselSanctions", VesselSanctions.class);
         vesselDescriptor.enableTimeToLive(StateTtlConfig.newBuilder(stateTtl).build());
         vessel = getRuntimeContext().getState(vesselDescriptor);
+        var publishedDescriptor = new ValueStateDescriptor<>("publishedVessel", Vessel.class);
+        publishedDescriptor.enableTimeToLive(StateTtlConfig.newBuilder(stateTtl).build());
+        published = getRuntimeContext().getState(publishedDescriptor);
         codec = new JsonCodec();
         alerts = getRuntimeContext().getMetricGroup().counter("sanctionsAlerts");
         rematched = getRuntimeContext().getMetricGroup().counter("sanctionsRematched");
@@ -64,18 +74,48 @@ public class SanctionsFunction extends KeyedBroadcastProcessFunction<String, Enr
         VesselIdentity identity = new VesselIdentity(e.position().mmsi(), e.imo(), e.name());
         VesselSanctions current = vessel.value();
         if (current == null || !current.sameIdentity(identity)) {
-            Long lastAlertDay = current == null ? null : current.lastAlertDay();
-            current = new VesselSanctions(identity.mmsi(), identity.imo(), identity.name(), m.match(identity), lastAlertDay);
+            String lastAlertId = current == null ? null : current.lastAlertId();
+            current = new VesselSanctions(identity.mmsi(), identity.imo(), identity.name(), m.match(identity), lastAlertId);
         }
 
         List<SanctionsMatch> strong = current.matches().stream().filter(x -> x.method().strong()).toList();
-        long day = Math.floorDiv(e.position().eventTimeMs(), DAY_MS);
-        if (!strong.isEmpty() && (current.lastAlertDay() == null || current.lastAlertDay() != day)) {
-            out.collect(SanctionsEvents.seen(e, strong));
-            alerts.inc();
-            current = current.withLastAlertDay(day);
+        if (!strong.isEmpty()) {
+            Event alert = SanctionsEvents.seen(e, strong);
+            if (!alert.eventId().equals(current.lastAlertId())) {
+                out.collect(alert);
+                alerts.inc();
+                current = current.withLastAlertId(alert.eventId());
+            }
         }
         vessel.update(current);
+        publish(e, current, ctx);
+    }
+
+    private void publish(EnrichedPosition e, VesselSanctions s, ReadOnlyContext ctx) throws Exception {
+        long t = e.position().eventTimeMs();
+        List<SanctionsMatch> strong = s.matches().stream().filter(x -> x.method().strong()).toList();
+        Vessel last = published.value();
+        String vesselId = SanctionsEvents.vesselId(e.position().mmsi(), e.imo());
+        List<String> mergedFrom = last == null ? new ArrayList<>() : new ArrayList<>(last.mergedFrom());
+        Vessel v = new Vessel(vesselId, mergedFrom, e.imo(), e.position().mmsi(), e.name(), e.callSign(), e.shipType(),
+                Flags.fromMmsi(e.position().mmsi()), e.lengthM(),
+                strong.stream().anyMatch(SanctionsMatch::sanctioned), strong.stream().anyMatch(SanctionsMatch::shadowFleet),
+                s.matches().isEmpty() ? null : s.matches().getFirst().confidence(),
+                s.matches().stream().map(SanctionsMatch::entityId).collect(Collectors.toCollection(ArrayList::new)), t);
+        if (v.sameAs(last)) {
+            return;
+        }
+        if (last != null && !last.vesselId().equals(vesselId)) {
+            List<String> merged = new ArrayList<>(mergedFrom);
+            if (last.vesselId().startsWith("MMSI:")) {
+                merged.add(last.vesselId());
+                ctx.output(VESSELS, new VesselUpdate(last.vesselId(), null, t));
+            }
+            v = new Vessel(v.vesselId(), merged, v.imo(), v.mmsi(), v.name(), v.callSign(), v.shipType(), v.flag(),
+                    v.lengthM(), v.sanctioned(), v.shadowFleet(), v.bestMatchConfidence(), v.matchedEntityIds(), t);
+        }
+        ctx.output(VESSELS, new VesselUpdate(vesselId, v, t));
+        published.update(v);
     }
 
     @Override

@@ -11,6 +11,8 @@ public final class Topics {
     public static final String POSITIONS_ENRICHED = "ais.positions.enriched";
     public static final String EVENTS = "events";
     public static final String REF_SANCTIONS = "ref.sanctions";
+    public static final String ONTOLOGY_VESSELS = "ontology.vessels";
+    public static final String ONTOLOGY_IDENTITY = "ontology.identity";
 
     private Topics() {}
 }

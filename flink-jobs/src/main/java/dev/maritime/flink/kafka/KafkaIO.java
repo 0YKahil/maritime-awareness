@@ -38,9 +38,13 @@ public final class KafkaIO {
     public static <T> KafkaSink<T> jsonSink(String bootstrapServers, String topic,
                                             JsonRecordSerializer.KeyFn<T> keyFn,
                                             JsonRecordSerializer.TimestampFn<T> timestampFn) {
+        return sink(bootstrapServers, new JsonRecordSerializer<>(topic, keyFn, timestampFn));
+    }
+
+    public static <T> KafkaSink<T> sink(String bootstrapServers, JsonRecordSerializer<T> serializer) {
         return KafkaSink.<T>builder()
                 .setBootstrapServers(bootstrapServers)
-                .setRecordSerializer(new JsonRecordSerializer<>(topic, keyFn, timestampFn))
+                .setRecordSerializer(serializer)
                 .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
                 .build();
     }

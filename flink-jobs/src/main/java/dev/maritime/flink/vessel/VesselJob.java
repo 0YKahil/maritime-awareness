@@ -14,6 +14,12 @@ import dev.maritime.flink.gap.CoverageCheckFunction;
 import dev.maritime.flink.gap.GapSettings;
 import dev.maritime.flink.JobArgs;
 import dev.maritime.flink.kafka.EventTime;
+import dev.maritime.common.ontology.IdentityObservation;
+import dev.maritime.flink.identity.IdentityFunction;
+import dev.maritime.flink.identity.ImoIdentityFunction;
+import dev.maritime.flink.identity.ImoObservation;
+import dev.maritime.flink.identity.VesselUpdate;
+import dev.maritime.flink.kafka.JsonRecordSerializer;
 import dev.maritime.flink.kafka.KafkaIO;
 import dev.maritime.flink.kafka.NoEventTime;
 import dev.maritime.flink.kafka.ParseJson;
@@ -25,8 +31,9 @@ import org.apache.flink.streaming.api.datastream.SingleOutputStreamOperator;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 
 import java.nio.file.Path;
+import java.time.Duration;
 
-/** Per-vessel state, position/static join, AIS gap detection and sanctions matching. */
+/** Per-vessel state, position/static join, AIS gap detection, sanctions matching and identity resolution. */
 public final class VesselJob {
 
     public static void main(String[] argv) throws Exception {
@@ -76,12 +83,30 @@ public final class VesselJob {
                         NoEventTime.<SanctionsUpdate>alwaysMax(), Topics.REF_SANCTIONS)
                 .uid("sanctions-source")
                 .broadcast(SanctionsFunction.SANCTIONS);
-        DataStream<Event> sanctionEvents = enriched.keyBy(e -> e.position().mmsi())
+        SingleOutputStreamOperator<Event> sanctionEvents = enriched.keyBy(e -> e.position().mmsi())
                 .connect(sanctions)
                 .process(new SanctionsFunction(config.pipeline().sanctions().nameMatchMinScore(), config.pipeline().stateTtl().vessel()))
                 .uid("sanctions-match").name("sanctions match");
 
-        gapEvents.union(sanctionEvents).sinkTo(KafkaIO.<Event>jsonSink(bootstrap, Topics.EVENTS, Event::mmsi,
+        sanctionEvents.getSideOutput(SanctionsFunction.VESSELS)
+                .sinkTo(KafkaIO.sink(bootstrap, new JsonRecordSerializer<VesselUpdate>(Topics.ONTOLOGY_VESSELS,
+                        VesselUpdate::vesselId, VesselUpdate::timestampMs, VesselUpdate::vessel)))
+                .uid("vessels-sink").name(Topics.ONTOLOGY_VESSELS);
+
+        var ttl = config.pipeline().stateTtl().vessel();
+        SingleOutputStreamOperator<Event> identityEvents = enriched.keyBy(e -> e.position().mmsi())
+                .process(new IdentityFunction(ttl))
+                .uid("identity").name("identity");
+        identityEvents.getSideOutput(IdentityFunction.OBSERVATIONS)
+                .sinkTo(KafkaIO.<IdentityObservation>jsonSink(bootstrap, Topics.ONTOLOGY_IDENTITY,
+                        IdentityObservation::mmsi, IdentityObservation::lastSeenMs))
+                .uid("identity-sink").name(Topics.ONTOLOGY_IDENTITY);
+        DataStream<Event> imoEvents = identityEvents.getSideOutput(IdentityFunction.IMO_OBSERVATIONS)
+                .keyBy(ImoObservation::imo)
+                .process(new ImoIdentityFunction(Duration.ofDays(30)))
+                .uid("imo-identity").name("imo identity");
+
+        gapEvents.union(sanctionEvents, identityEvents, imoEvents).sinkTo(KafkaIO.<Event>jsonSink(bootstrap, Topics.EVENTS, Event::mmsi,
                         e -> e.endMs() == null ? e.startMs() : e.endMs()))
                 .uid("events-sink").name(Topics.EVENTS);
 

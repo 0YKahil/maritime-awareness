@@ -59,6 +59,14 @@ class SanctionsMatcherTest {
     }
 
     @Test
+    void sharedPrefixAloneIsNotANameMatch() {
+        matcher.put(entry("carl", "Carl", List.of("CARL"), null, false, List.of()));
+        matcher.put(entry("pacificos", "Pacificos", List.of("PACIFICOS"), null, false, List.of()));
+        assertTrue(matcher.match(new VesselIdentity("111111111", null, "CAROLA")).isEmpty());
+        assertTrue(matcher.match(new VesselIdentity("111111111", null, "PACIFIC MOON")).isEmpty());
+    }
+
+    @Test
     void oneMatchPerEntryWithStrongestMethod() {
         List<SanctionsMatch> m = matcher.match(new VesselIdentity("273999999", "9116412", "NS CENTURY"));
         assertEquals(1, m.size());

@@ -3,6 +3,7 @@ package dev.maritime.common.sanctions;
 import dev.maritime.common.ais.Imo;
 import dev.maritime.common.ais.VesselNames;
 import org.apache.commons.text.similarity.JaroWinklerSimilarity;
+import org.apache.commons.text.similarity.LevenshteinDistance;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -16,7 +17,9 @@ import java.util.Set;
 public final class SanctionsMatcher {
 
     private static final JaroWinklerSimilarity JARO_WINKLER = new JaroWinklerSimilarity();
+    private static final LevenshteinDistance LEVENSHTEIN = new LevenshteinDistance(2);
     private static final int BLOCK_LENGTH = 3;
+    private static final double MIN_LENGTH_RATIO = 0.8;
 
     private final double nameMinScore;
     private final Map<String, SanctionsEntry> byId = new HashMap<>();
@@ -91,7 +94,7 @@ public final class SanctionsMatcher {
         } else if (vessel.mmsi() != null && entry.mmsis().contains(vessel.mmsi())) {
             method = MatchMethod.MMSI;
         } else if (name != null && entry.normalizedNames().stream()
-                .anyMatch(n -> JARO_WINKLER.apply(name, compact(n)) >= nameMinScore)) {
+                .anyMatch(n -> similarNames(name, compact(n)))) {
             method = MatchMethod.NAME;
         }
         if (method == null) {
@@ -99,6 +102,13 @@ public final class SanctionsMatcher {
         }
         return new SanctionsMatch(entry.entityId(), method, method.confidence(), entry.name(),
                 entry.sanctioned(), entry.shadowFleet(), new ArrayList<>(entry.datasets()), entry.url());
+    }
+
+    private boolean similarNames(String a, String b) {
+        double lengthRatio = (double) Math.min(a.length(), b.length()) / Math.max(a.length(), b.length());
+        return lengthRatio >= MIN_LENGTH_RATIO
+                && JARO_WINKLER.apply(a, b) >= nameMinScore
+                && LEVENSHTEIN.apply(a, b) >= 0;
     }
 
     private static String compact(String normalizedName) {
