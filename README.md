@@ -1,101 +1,127 @@
 # Maritime Awareness
+***Currently runs locally in Docker on live data from the Gulf of Finland, a hosted version is planned***
 
-A streaming pipeline that watches live ship traffic (AIS) in the Gulf of Finland and flags sanctioned vessels, shadow-fleet tankers, vessels that go dark, and identity changes. It builds a resolved vessel ontology as it goes.
+Maritime Awareness is a real-time streaming pipeline that tracks ships in the Gulf of Finland using live AIS data, and flags vessels that are **sanctioned**, part of the **shadow fleet**, **going dark** (turning off their transponder), or **changing their identity**. The program subscribes to Fintraffic's Digitraffic AIS feed over MQTT, writes every message into Kafka, then runs Apache Flink jobs that clean the data, keep state for every vessel, match each ship against the OpenSanctions maritime list and resolve all of a ship's reports into one vessel record keyed by its IMO number.
 
-Built with Java 21, Kafka 4 (KRaft) and Flink 2, running locally in Docker.
+This project focuses on the Gulf of Finland because it is one of the main routes for Russian oil exports out of Primorsk and Ust-Luga, so **sanctioned tankers sail through it every day**. In the first 4 hours of recording the pipeline picked up **19 sanctioned tankers**, and **12 of them were broadcasting a different name** than the one on the sanctions list (for example RAUKHTOPAZ is listed as *Fu Hai Wan* and CAMEL is listed as *Capella*). Matching on name alone would have missed every one of them.
 
-## What it found
+## Examples
 
-From the first ~4 hours of live data:
-
-- **325 vessels** resolved into vessel objects, 248 of them keyed by a check-digit-valid IMO number.
-- **19 sanctioned tankers and 3 listed shadow-fleet tankers** sailing in the region, each matched by IMO or MMSI against OpenSanctions.
-- **12 of the sanctioned tankers broadcast a different name** from the one on the sanctions list, for example RAUKHTOPAZ (listed as *Fu Hai Wan*), CAMEL (*Capella*) and TSIRKON (*Atmos*). Matching on IMO instead of name is what catches them.
-- **1 confirmed AIS gap**: a vessel stopped transmitting at 25.6 kn near the Russian border while other ships kept being received in the same area.
-- The speed filter rejected two "vessels" moving at over 200 kn on smooth, consistent tracks. These are almost certainly aircraft carrying AIS transponders.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    MQTT[Digitraffic AIS<br/>MQTT feed] --> ING[ingestor]
-    ING --> RAW[(ais.raw)]
-    ING --> HB[(ais.ingest.heartbeat)]
-    RAW --> CLEAN[CleaningJob]
-    CLEAN --> POS[(ais.positions.clean)]
-    CLEAN --> STAT[(ais.static.clean)]
-    CLEAN --> Q[(ais.quarantine)]
-    OS[OpenSanctions<br/>maritime list] --> REF[reference-loader]
-    REF --> SANC[(ref.sanctions<br/>compacted)]
-    POS --> VJ[VesselJob]
-    STAT --> VJ
-    SANC -. broadcast .-> VJ
-    VJ --> ENR[(ais.positions.enriched)]
-    VJ --> EV[(events)]
-    VJ --> VES[(ontology.vessels<br/>compacted)]
-    VJ --> ID[(ontology.identity)]
-    VJ --> Q
+A sanctioned tanker seen in the region:
+```json
+{
+  "eventId": "IMO:9368235-SANCTIONED-2026-12-08",
+  "type": "SANCTIONED_VESSEL_SEEN",
+  "mmsi": "273129920",
+  "confidence": 0.95,
+  "explanation": "RAUKHTOPAZ (IMO:9368235) is sanctioned by IMO, listed as Fu Hai Wan; lists: ca_dfatd_sema_sanctions, eu_journal_sanctions, eu_sanctions_map, gb_fcdo_sanctions, ..."
+}
 ```
 
-| Module | What it does |
-|---|---|
-| `ingestor` | Subscribes to the Digitraffic MQTT feed, keeps messages inside the region and writes them to `ais.raw` keyed by MMSI. Sends a heartbeat every 10 s so downtime is visible. |
-| `flink-jobs` / `CleaningJob` | Parses, normalizes and validates raw messages into positions and static info. Anything invalid goes to `ais.quarantine` with a reason instead of being dropped. |
-| `flink-jobs` / `VesselJob` | Per-vessel state, gap detection, sanctions matching and identity resolution (details below). |
-| `reference-loader` | Downloads the OpenSanctions maritime list and syncs sanctioned and shadow-fleet vessels to a compacted topic, sending tombstones for removed entries. |
-| `common` | Shared records, config loading and pure logic (cleaning, geo, IMO validation, name normalization, sanctions matching, flags). |
-| `api` | Spring Boot service (placeholder for a query API). |
+A vessel that stopped transmitting while moving:
+```json
+{
+  "eventId": "AIS_GAP-372972000-1796699823000",
+  "type": "AIS_GAP",
+  "confidence": 1.0,
+  "explanation": "MSC BANU III (372972000) stopped transmitting while moving at 25.6 kn; other vessels were received in its cell in 23 of 23 windows"
+}
+```
 
-## How the detectors work
+## Features
 
-**Per-vessel state.** Positions are keyed by MMSI and joined with the vessel's latest static report. Out-of-order, duplicate and physically impossible positions (implied speed over 50 kn) are quarantined. If two new positions agree with each other but not with the last good one, the last good one was the glitch and the vessel recovers.
+- Streams live AIS positions and ship metadata from Digitraffic over MQTT and only keeps messages inside the configured region
+- Sends a heartbeat every 10 seconds so any downtime in the recording can be seen later
+- Cleans and validates every message, and anything invalid goes to a **quarantine topic with the reason** instead of being dropped
+- Keeps per vessel state in Flink and rejects positions that are out of order, duplicated or **physically impossible** (implied speed calculated with the Haversine formula https://en.wikipedia.org/wiki/Haversine_formula)
+- Detects **AIS gaps** with a coverage check ([see here](#Coverage-Check)) so ships that just sailed out of range aren't flagged
+- Matches every vessel against **6,300+ sanctioned and shadow fleet vessels** from OpenSanctions using IMO, MMSI and fuzzy name matching (Jaro-Winkler)
+- Resolves every ship's MMSI, IMO, name and call sign reports into **one vessel per IMO**, and flags name, call sign and IMO changes
+- Every clean record keeps a reference back to the exact raw Kafka message it came from
 
-**AIS gaps.** Every position from a vessel moving faster than 3 kn resets a 2-hour event-time timer. When it fires, the candidate is dropped if the vessel was last seen near the region edge, since it probably just left. Otherwise a second operator, keyed by grid cell, checks whether *other* vessels kept being received in that cell during the gap. That separates "this ship went quiet" from "nobody could hear anything here", which also covers outages of the feed itself. The decision waits for a slack timer so it doesn't depend on job timing.
+Fun fact: while testing the speed filter two "ships" kept getting rejected for moving at over 200 knots on perfectly smooth tracks. They turned out to be **aircraft with AIS transponders**.
 
-**Sanctions matching.** The sanctions list is a broadcast stream, so every parallel instance holds the full list. Vessels are matched only when their identity changes or the list changes; list changes re-check only the affected vessels.
+# Coverage Check
+### An AIS gap is when a moving ship stops transmitting for more than 2 hours. The problem is that a ship also goes quiet when it sails out of receiver range, or when the feed itself goes down.
+### To only flag real gaps the program:
+- **Ignores slow ships:** The ship has to be moving faster than 3 knots when it was last seen.
+- **Ignores ships leaving:** If it was last seen within 5km of the edge of the region it probably just left.
+- **Checks coverage:** The area is split into a grid of ~11km cells, and the gap is only confirmed if **other ships kept being received in the same cell** for at least 80% of the gap. If nobody could be heard there, it's a coverage problem and not a dark ship.
+- **Waits before deciding:** The decision waits an extra 15 minutes so late data can still arrive, which means the same data always gives the same result.
 
+### For example if the ingestor goes offline for 3 hours, every ship would look like it went dark, but since no other ships are received either the coverage check drops all of them.
+
+# Sanctions Matching
 | Method | Rule | Confidence |
 |---|---|---|
-| IMO | Vessel IMO passes the check digit and equals the entry's IMO | 0.95 |
-| MMSI | Vessel MMSI is one of the entry's MMSIs | 0.70 |
-| Name | Normalized names within Jaro-Winkler 0.92 and 2 edits, similar length | 0.40 |
+| IMO | Vessel IMO passes the check digit and is the same as the listed IMO | 0.95 |
+| MMSI | Vessel MMSI is one of the listed MMSIs | 0.70 |
+| Name | Names are very similar (Jaro-Winkler 0.92+, at most 2 edits) | 0.40 |
 
-IMO and MMSI matches raise `SANCTIONED_VESSEL_SEEN` (or `SHADOW_FLEET_VESSEL_SEEN`), at most once per vessel per day. Name-only matches stay on the vessel object as leads and never raise an alert. Name comparison uses blocking: only names that share their first three letters are compared.
+Only IMO and MMSI matches create an alert. A lot of ships share names like ATLAS or MARIA, so **name matches are only saved as possible leads** on the vessel and never trigger an alert.
 
-**Identity resolution.** Each MMSI's distinct names, call signs and IMOs are recorded with first and last seen times in `ontology.identity`. A change raises `IDENTITY_CHANGE`; a changed IMO is marked suspicious. Observations are re-keyed by IMO to detect one IMO broadcast by several MMSIs. Vessel objects are keyed `IMO:<imo>` when a valid IMO is known and `MMSI:<mmsi>` until then. When a provisional vessel reports a valid IMO, it is republished under the IMO with `mergedFrom`, and the old id gets a tombstone.
+## Requirements
 
-## Design choices
+- Docker
+- JDK 21 (Gradle wrapper is included)
+- Network access for the live AIS feed and the OpenSanctions download
 
-- **Event time throughout.** Watermarks come from the receive timestamp, with bounded out-of-orderness and idleness handling. Reference streams emit a maximum watermark so they never stall event-time timers.
-- **Lineage.** Every clean record carries a `RawRef` (topic, partition, offset) back to the raw message, and events reference the records that triggered them.
-- **Deterministic ids.** Event ids are built from the data (`AIS_GAP-<mmsi>-<lastSeenMs>`, `IMO:<imo>-SANCTIONED-<date>`), so reprocessing reproduces the same ids and an update replaces the earlier version of an event.
-- **Quarantine, don't drop.** Rejected records keep their reason and raw reference, so data quality is measurable.
-- **Compacted reference and ontology topics,** with tombstones for deletions, so a fresh consumer gets the current state.
-- **Config in YAML** (`config/pipeline.yaml`, `config/regions/*.yaml`): thresholds, windows, state TTL and region boxes.
+## Usage
+### **Running locally with Docker** (commands are in PowerShell)
+1. Start Kafka and Flink:
+   ```bash
+   docker compose up -d
+   ```
+2. Create the Kafka topics:
+   ```bash
+   ./scripts/create-topics.ps1
+   ```
+3. Start recording live AIS data and **leave it running**:
+   ```bash
+   ./gradlew :ingestor:run
+   ```
+4. Load the sanctions list from another terminal (safe to rerun, it only writes what changed):
+   ```bash
+   ./gradlew :reference-loader:run
+   ```
+5. Submit the Flink jobs:
+   ```bash
+   ./scripts/submit-job.ps1 dev.maritime.flink.clean.CleaningJob
+   ./scripts/submit-job.ps1 dev.maritime.flink.vessel.VesselJob
+   ```
+6. Open the Flink UI to see the jobs running:
+   ```text
+   http://localhost:8081
+   ```
 
-## Running it
+The thresholds (gap length, speed limits, name score etc.) and the region can be changed in `config/pipeline.yaml` and `config/regions/`.
 
-Requires Docker and JDK 21. Commands are PowerShell.
-
-```powershell
-docker compose up -d                  # Kafka + Flink (UI on http://localhost:8081)
-./scripts/create-topics.ps1
-./gradlew :ingestor:run               # start recording live AIS (leave running)
-./gradlew :reference-loader:run       # load the sanctions list
-./scripts/submit-job.ps1 dev.maritime.flink.clean.CleaningJob
-./scripts/submit-job.ps1 dev.maritime.flink.vessel.VesselJob
+### **Tests**
+```bash
+./gradlew test
 ```
-
-Run the tests with `./gradlew test`. There are about 100: unit tests for the pure logic, and Flink operator test harnesses for the stateful functions, covering timers, broadcast updates, and snapshot/restore.
-
-## Limitations
-
-- Coverage uses a fixed ~11 km lat/lon grid rather than H3 cells, so "other vessels nearby" can include ships on the far side of a cell.
-- The sanctions list has no ship types, so name matches can't be filtered by type.
-- AIS gaps need hours of history, and in a well-covered gulf they are rare: a handful per week is expected.
+There are around 100 tests, including Flink test harnesses for the stateful parts (timers, broadcast updates and restoring from a checkpoint).
 
 ## Data
+- AIS data from [Digitraffic](https://www.digitraffic.fi/en/marine-traffic/) by Fintraffic (CC BY 4.0)
+- Sanctions data from [OpenSanctions](https://www.opensanctions.org/) (CC BY-NC 4.0, non-commercial)
+- Flag countries from the ITU Maritime Identification Digits table
 
-- AIS: [Digitraffic Marine](https://www.digitraffic.fi/en/marine-traffic/) by Fintraffic, CC BY 4.0.
-- Sanctions: [OpenSanctions](https://www.opensanctions.org/) maritime dataset, CC BY-NC 4.0 (non-commercial use).
-- Flag lookup: ITU Maritime Identification Digits.
+<br><br>
+
+# Changelog
+### v0.1.0 - 20 November 2026
+- Live AIS ingestor with region filtering and heartbeats
+
+### v0.2.0 - 23 November 2026
+- Flink cleaning job with quarantine reasons
+- **Per vessel state**: joins positions with ship metadata and filters impossible jumps
+
+### v0.3.0 - 25 November 2026
+- **AIS gap detection** with the coverage check
+
+### v0.4.0 - 29 November 2026
+- Sanctions list loader and **sanctions matching** using Flink broadcast state
+
+### v0.5.0 - 01 December 2026
+- **Vessel identity resolution**: one vessel per IMO, identity change events and flag countries
