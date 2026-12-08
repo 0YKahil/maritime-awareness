@@ -25,7 +25,7 @@ class LiveStateTest {
 
     @BeforeEach
     void setUp() {
-        state = new LiveState(Clock.fixed(Instant.ofEpochMilli(NOW), ZoneOffset.UTC), Duration.ofMinutes(30));
+        state = new LiveState(Clock.fixed(Instant.ofEpochMilli(NOW), ZoneOffset.UTC), Duration.ofMinutes(30), Duration.ofHours(2));
         state.setKafka(true, null);
     }
 
@@ -42,14 +42,22 @@ class LiveStateTest {
     }
 
     @Test
-    void vesselsOutsideTheWindowAreRemovedAndReported() {
-        state.onPosition(position("230000001", NOW - Duration.ofMinutes(31).toMillis(), 60.0));
+    void vesselsThatAgeOutOfTheWindowAreRemovedAndReported() {
+        long[] now = {NOW};
+        var moving = new Clock() {
+            public ZoneOffset getZone() { return ZoneOffset.UTC; }
+            public Clock withZone(java.time.ZoneId zone) { return this; }
+            public Instant instant() { return Instant.ofEpochMilli(now[0]); }
+        };
+        state = new LiveState(moving, Duration.ofMinutes(30), Duration.ofHours(2));
+        state.onPosition(position("230000001", NOW - Duration.ofMinutes(29).toMillis(), 60.0));
         state.onPosition(position("230000002", NOW - 1000, 60.0));
+        state.drainUpdate();
 
+        now[0] += Duration.ofMinutes(2).toMillis();
         LiveUpdate update = state.drainUpdate();
-        assertThat(update.vessels()).extracting(LiveVessel::mmsi).containsExactly("230000002");
         assertThat(update.removed()).containsExactly("230000001");
-        assertThat(state.drainUpdate().vessels()).isEmpty();
+        assertThat(state.snapshot().vessels()).extracting(LiveVessel::mmsi).containsExactly("230000002");
     }
 
     @Test
@@ -60,6 +68,23 @@ class LiveStateTest {
         assertThat(state.snapshot().events()).hasSize(1);
         assertThat(state.snapshot().events().getFirst().endMs()).isEqualTo(NOW);
         assertThat(state.snapshot().stats().gapsLast24h()).isEqualTo(1);
+    }
+
+    @Test
+    void tracksKeepOnePointPerStepAndDropOldPoints() {
+        long tooOld = NOW - Duration.ofMinutes(130).toMillis();
+        long beforeLiveWindow = NOW - Duration.ofMinutes(90).toMillis();
+        state.onPosition(position("273129920", tooOld, 59.5));
+        state.onPosition(position("273129920", beforeLiveWindow, 59.8));
+        state.onPosition(position("273129920", NOW - 60_000, 60.0));
+        state.onPosition(position("273129920", NOW - 50_000, 60.01));
+        state.onPosition(position("273129920", NOW - 20_000, 60.02));
+
+        Tracks t = state.tracks();
+        assertThat(t.tracks()).hasSize(1);
+        List<List<Object>> points = t.tracks().getFirst().points();
+        assertThat(points).extracting(p -> p.get(0)).containsExactly(beforeLiveWindow, NOW - 60_000, NOW - 20_000);
+        assertThat(state.snapshot().vessels().getFirst().lat()).isEqualTo(60.02);
     }
 
     @Test

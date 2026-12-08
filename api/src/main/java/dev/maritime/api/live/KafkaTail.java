@@ -107,7 +107,7 @@ public class KafkaTail implements SmartLifecycle {
 
         FROM_START.forEach(t -> consumer.seekToBeginning(byTopic.get(t)));
 
-        long since = clock.millis() - props.positionWindow().toMillis();
+        long since = clock.millis() - Math.max(props.positionWindow().toMillis(), props.trackWindow().toMillis());
         Map<TopicPartition, Long> query = new HashMap<>();
         byTopic.get(Topics.POSITIONS_ENRICHED).forEach(tp -> query.put(tp, since));
         Map<TopicPartition, OffsetAndTimestamp> offsets = consumer.offsetsForTimes(query);

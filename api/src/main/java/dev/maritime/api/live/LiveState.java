@@ -28,11 +28,16 @@ public class LiveState {
     static final Duration HEARTBEAT_MISSING_AFTER = Duration.ofSeconds(45);
     private static final long DAY_MS = Duration.ofDays(1).toMillis();
     private static final Duration RATE_WINDOW = Duration.ofSeconds(60);
+    static final long TRACK_STEP_MS = 30_000;
+
+    private record TrackPoint(long t, double lat, double lon, Double cog, Integer heading, Double sog) {}
 
     private final Clock clock;
     private final Duration positionWindow;
+    private final Duration trackWindow;
 
     private final Map<String, EnrichedPosition> positions = new HashMap<>();
+    private final Map<String, Deque<TrackPoint>> tracks = new HashMap<>();
     private final Map<String, Vessel> vesselsByMmsi = new HashMap<>();
     private final Map<String, Map<String, IdentityObservation>> identityByMmsi = new HashMap<>();
     private final Map<String, Event> eventsById = new LinkedHashMap<>();
@@ -46,19 +51,25 @@ public class LiveState {
     private boolean kafkaConnected;
     private String kafkaError;
 
-    public LiveState(Clock clock, Duration positionWindow) {
+    public LiveState(Clock clock, Duration positionWindow, Duration trackWindow) {
         this.clock = clock;
         this.positionWindow = positionWindow;
+        this.trackWindow = trackWindow;
     }
 
     public synchronized void onPosition(EnrichedPosition e) {
         String mmsi = e.position().mmsi();
         EnrichedPosition current = positions.get(mmsi);
+        if (e.position().eventTimeMs() < clock.millis() - positionWindow.toMillis()) {
+            recordTrack(mmsi, e);
+            return;
+        }
         if (current == null || e.position().eventTimeMs() >= current.position().eventTimeMs()) {
             positions.put(mmsi, e);
             changed.add(mmsi);
             removed.remove(mmsi);
         }
+        recordTrack(mmsi, e);
         long now = clock.millis();
         if (now - e.position().receivedAtMs() < RATE_WINDOW.toMillis()) {
             receiveTimes.addLast(e.position().receivedAtMs());
@@ -118,6 +129,36 @@ public class LiveState {
         return update;
     }
 
+    private void recordTrack(String mmsi, EnrichedPosition e) {
+        var p = e.position();
+        Deque<TrackPoint> track = tracks.computeIfAbsent(mmsi, k -> new ArrayDeque<>());
+        if (track.isEmpty() || p.eventTimeMs() - track.peekLast().t() >= TRACK_STEP_MS) {
+            track.addLast(new TrackPoint(p.eventTimeMs(), p.lat(), p.lon(), p.cogDeg(), p.headingDeg(), p.sogKn()));
+        }
+    }
+
+    public synchronized Tracks tracks() {
+        prune();
+        long now = clock.millis();
+        List<Tracks.Track> result = new ArrayList<>();
+        tracks.forEach((mmsi, points) -> {
+            if (points.isEmpty()) {
+                return;
+            }
+            List<List<Object>> out = new ArrayList<>(points.size());
+            for (TrackPoint tp : points) {
+                out.add(java.util.Arrays.asList(tp.t(), round(tp.lat()), round(tp.lon()), tp.cog(), tp.heading(), tp.sog()));
+            }
+            result.add(new Tracks.Track(mmsi, out));
+        });
+        result.sort(Comparator.comparing(Tracks.Track::mmsi));
+        return new Tracks(now - trackWindow.toMillis(), now, result);
+    }
+
+    private static double round(double v) {
+        return Math.round(v * 100_000) / 100_000.0;
+    }
+
     public synchronized VesselDetail detail(String mmsi) {
         if (!positions.containsKey(mmsi)) {
             return null;
@@ -165,6 +206,13 @@ public class LiveState {
 
     private void prune() {
         long cutoff = clock.millis() - positionWindow.toMillis();
+        long trackCutoff = clock.millis() - trackWindow.toMillis();
+        tracks.values().forEach(t -> {
+            while (!t.isEmpty() && t.peekFirst().t() < trackCutoff) {
+                t.removeFirst();
+            }
+        });
+        tracks.values().removeIf(Deque::isEmpty);
         positions.entrySet().removeIf(e -> {
             boolean old = e.getValue().position().eventTimeMs() < cutoff;
             if (old) {

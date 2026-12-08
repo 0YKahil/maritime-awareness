@@ -21,7 +21,7 @@ public class LiveConfig {
 
     @Bean
     LiveState liveState(Clock clock, LiveProperties props) {
-        return new LiveState(clock, props.positionWindow());
+        return new LiveState(clock, props.positionWindow(), props.trackWindow());
     }
 
     @Bean

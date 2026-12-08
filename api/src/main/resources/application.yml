@@ -9,3 +9,4 @@ server:
 maritime:
   bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
   position-window: 30m
+  track-window: 2h

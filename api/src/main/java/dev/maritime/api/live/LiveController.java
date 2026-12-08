@@ -25,6 +25,11 @@ public class LiveController {
         return state.snapshot();
     }
 
+    @GetMapping("/tracks")
+    public Tracks tracks() {
+        return state.tracks();
+    }
+
     @GetMapping("/vessels/{mmsi}")
     public ResponseEntity<VesselDetail> vessel(@PathVariable String mmsi) {
         VesselDetail detail = state.detail(mmsi);
