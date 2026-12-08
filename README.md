@@ -5,6 +5,21 @@ Maritime Awareness is a real-time streaming pipeline that tracks ships in the Gu
 
 This project focuses on the Gulf of Finland because it is one of the main routes for Russian oil exports out of Primorsk and Ust-Luga, so **sanctioned tankers sail through it every day**. In the first 4 hours of recording the pipeline picked up **19 sanctioned tankers**, and **12 of them were broadcasting a different name** than the one on the sanctions list (for example RAUKHTOPAZ is listed as *Fu Hai Wan* and CAMEL is listed as *Capella*). Matching on name alone would have missed every one of them.
 
+![Replay of the last two hours](images/replay.gif)
+*Replaying the last 2 hours of real AIS traffic at 120x speed, sanctioned tankers in red and shadow fleet in amber*
+
+![All vessels](images/Allvessels.png)
+*Every vessel reporting in the last 30 minutes with the live event feed on the side*
+
+![Listed only](images/listed.png)
+*Listed only filter, just the sanctioned and shadow fleet vessels currently in the gulf*
+
+![Sanctioned vessel broadcasting a different name](images/broadcastvslist.png)
+*KEMEROVO is on the US OFAC list as NS COLUMBUS, it was matched by IMO even though the name is different*
+
+![Shadow fleet vessel](images/shadowvessel.png)
+*A shadow fleet tanker anchored in the gulf, with its listing, reported identity and events*
+
 ## Examples
 
 A sanctioned tanker seen in the region:
@@ -64,6 +79,7 @@ Only IMO and MMSI matches create an alert. A lot of ships share names like ATLAS
 
 - Docker
 - JDK 21 (Gradle wrapper is included)
+- Node.js 20+ for the map
 - Network access for the live AIS feed and the OpenSanctions download
 
 ## Usage
@@ -92,6 +108,19 @@ Only IMO and MMSI matches create an alert. A lot of ships share names like ATLAS
 6. Open the Flink UI to see the jobs running:
    ```text
    http://localhost:8081
+   ```
+7. Start the API from another terminal:
+   ```bash
+   ./gradlew :api:bootRun
+   ```
+8. Start the map and open it in the browser:
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+   ```text
+   http://localhost:5173
    ```
 
 The thresholds (gap length, speed limits, name score etc.) and the region can be changed in `config/pipeline.yaml` and `config/regions/`.
@@ -125,3 +154,8 @@ There are around 100 tests, including Flink test harnesses for the stateful part
 
 ### v0.5.0 - 01 December 2026
 - **Vessel identity resolution**: one vessel per IMO, identity change events and flag countries
+
+### v0.6.0 - 07 December 2026
+- Live API that streams vessels, events and feed status to the browser (Spring Boot, SSE)
+- **Live map** with sanctioned and shadow fleet vessels, AIS gaps, vessel details and the event feed
+- **Replay** of the last 2 hours of traffic with trails
