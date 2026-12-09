@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class IdentityFunctionTest {
 
     private static final long T0 = 1_796_694_000_000L;
+    private static final long HOUR = 3_600_000L;
 
     private KeyedOneInputStreamOperatorTestHarness<String, EnrichedPosition, Event> harness;
 
@@ -52,8 +53,11 @@ class IdentityFunctionTest {
     void nameChangeEmitsEventAndClosesOldObservation() throws Exception {
         process("273129920", "FU HAI WAN", "UBCD1", "9368235", T0);
         process("273129920", "RAUKHTOPAZ", "UBCD1", "9368235", T0 + 60_000);
+        assertTrue(harness.extractOutputValues().isEmpty());
+        process("273129920", "RAUKHTOPAZ", "UBCD1", "9368235", T0 + 60_000 + HOUR);
 
         Event e = harness.extractOutputValues().getFirst();
+        assertEquals(T0 + 60_000, e.startMs());
         assertEquals("IDENTITY_CHANGE", e.type());
         assertEquals("NAME_CHANGED", e.details().get("change"));
         assertEquals("FU HAI WAN", e.details().get("from"));
@@ -69,11 +73,37 @@ class IdentityFunctionTest {
     void imoChangeIsSuspicious() throws Exception {
         process("273129920", "X", null, "9368235", T0);
         process("273129920", "X", null, "9299173", T0 + 60_000);
+        process("273129920", "X", null, "9299173", T0 + 60_000 + HOUR);
 
         Event e = harness.extractOutputValues().getFirst();
         assertEquals("IMO_CHANGED", e.details().get("change"));
         assertEquals(true, e.details().get("suspicious"));
         assertEquals(2, imoObservations().size());
+    }
+
+    @Test
+    void garbledNameThatRevertsIsIgnored() throws Exception {
+        process("273348430", "TRUVOR", "UBEG6", "9087398", T0);
+        process("273348430", "TZUTOV A AP", "UBEG6(", "9087398", T0 + 60_000);
+        process("273348430", "TZUTOV A AP", "UBEG6(", "9087398", T0 + 20 * 60_000);
+        process("273348430", "TRUVOR", "UBEG6", "9087398", T0 + 22 * 60_000);
+        process("273348430", "TRUVOR", "UBEG6", "9087398", T0 + 3 * HOUR);
+
+        assertTrue(harness.extractOutputValues().isEmpty());
+        assertTrue(observations().stream().noneMatch(o -> o.value().startsWith("TZUTOV") || o.value().equals("UBEG6(")));
+    }
+
+    @Test
+    void flipFloppingNameNeverConfirms() throws Exception {
+        process("246830000", "ALAMOSBORG", null, null, T0);
+        for (int i = 0; i < 4; i++) {
+            long t = T0 + i * HOUR / 2;
+            process("246830000", "ALAMOSBORAT\"", null, null, t + 60_000);
+            process("246830000", "ALAMOSBORG", null, null, t + 16 * 60_000);
+        }
+        process("246830000", "ALAMOSBORG", null, null, T0 + 4 * HOUR);
+
+        assertTrue(harness.extractOutputValues().isEmpty());
     }
 
     @Test

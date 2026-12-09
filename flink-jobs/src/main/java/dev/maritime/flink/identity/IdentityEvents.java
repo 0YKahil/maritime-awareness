@@ -15,7 +15,7 @@ final class IdentityEvents {
 
     private IdentityEvents() {}
 
-    static Event fieldChanged(String vesselId, Position p, IdentityObservation previous, String newValue) {
+    static Event fieldChanged(String vesselId, Position p, long changedAtMs, IdentityObservation previous, String newValue) {
         boolean suspicious = previous.field().equals(IdentityFunction.IMO);
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("vesselId", vesselId);
@@ -28,8 +28,8 @@ final class IdentityEvents {
         String explanation = String.format("MMSI %s changed %s from %s to %s%s", p.mmsi(),
                 previous.field().toLowerCase().replace('_', ' '), previous.value(), newValue,
                 suspicious ? " (an IMO should never change)" : "");
-        return new Event(vesselId + "-IDCHANGE-" + previous.field() + "-" + p.eventTimeMs(), TYPE, p.mmsi(),
-                p.eventTimeMs(), p.eventTimeMs(), p.lat(), p.lon(), suspicious ? 0.8 : 0.9, explanation, details, List.of(p.rawRef()));
+        return new Event(vesselId + "-IDCHANGE-" + previous.field() + "-" + changedAtMs, TYPE, p.mmsi(),
+                changedAtMs, p.eventTimeMs(), p.lat(), p.lon(), suspicious ? 0.8 : 0.9, explanation, details, List.of(p.rawRef()));
     }
 
     static Event imoSharedByMmsis(ImoObservation obs, List<String> mmsis) {

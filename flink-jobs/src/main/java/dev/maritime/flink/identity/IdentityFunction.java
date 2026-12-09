@@ -19,7 +19,7 @@ import org.apache.flink.util.OutputTag;
 
 import java.time.Duration;
 
-/** Per MMSI: records each distinct name, call sign and IMO, and emits IDENTITY_CHANGE when one changes. */
+/** Per MMSI: records each distinct name, call sign and IMO, and emits IDENTITY_CHANGE once a new value has held for an hour. */
 public class IdentityFunction extends KeyedProcessFunction<String, EnrichedPosition, Event> {
 
     public static final OutputTag<IdentityObservation> OBSERVATIONS =
@@ -30,10 +30,12 @@ public class IdentityFunction extends KeyedProcessFunction<String, EnrichedPosit
     static final String NAME = "NAME";
     static final String CALL_SIGN = "CALL_SIGN";
     static final String IMO = "IMO";
+    static final long CONFIRM_AFTER_MS = Duration.ofHours(1).toMillis();
 
     private final Duration stateTtl;
 
     private transient ValueState<CurrentIdentity> current;
+    private transient ValueState<PendingIdentity> pending;
     private transient MapState<String, IdentityObservation> observations;
     private transient Counter changes;
 
@@ -47,6 +49,9 @@ public class IdentityFunction extends KeyedProcessFunction<String, EnrichedPosit
         var currentDescriptor = new ValueStateDescriptor<>("currentIdentity", CurrentIdentity.class);
         currentDescriptor.enableTimeToLive(ttl);
         current = getRuntimeContext().getState(currentDescriptor);
+        var pendingDescriptor = new ValueStateDescriptor<>("pendingIdentity", PendingIdentity.class);
+        pendingDescriptor.enableTimeToLive(ttl);
+        pending = getRuntimeContext().getState(pendingDescriptor);
         var observationsDescriptor = new MapStateDescriptor<>("identityObservations", Types.STRING, TypeInformation.of(IdentityObservation.class));
         observationsDescriptor.enableTimeToLive(ttl);
         observations = getRuntimeContext().getMapState(observationsDescriptor);
@@ -60,26 +65,38 @@ public class IdentityFunction extends KeyedProcessFunction<String, EnrichedPosit
         }
         CurrentIdentity before = current.value();
         CurrentIdentity now = new CurrentIdentity(e.name(), e.callSign(), e.imo());
+        long t = e.position().eventTimeMs();
         if (now.equals(before)) {
+            pending.clear();
             return;
         }
+        if (before != null) {
+            PendingIdentity waiting = pending.value();
+            if (waiting == null || !waiting.identity().equals(now)) {
+                pending.update(new PendingIdentity(now, t));
+                return;
+            }
+            if (t - waiting.firstSeenMs() < CONFIRM_AFTER_MS) {
+                return;
+            }
+            t = waiting.firstSeenMs();
+            pending.clear();
+        }
         String vesselId = Imo.isValid(e.imo()) ? "IMO:" + e.imo() : "MMSI:" + e.position().mmsi();
-        long t = e.position().eventTimeMs();
-        track(NAME, before == null ? null : before.name(), now.name(), vesselId, e, ctx, out);
-        track(CALL_SIGN, before == null ? null : before.callSign(), now.callSign(), vesselId, e, ctx, out);
-        track(IMO, before == null ? null : before.imo(), now.imo(), vesselId, e, ctx, out);
+        track(NAME, before == null ? null : before.name(), now.name(), vesselId, t, e, ctx, out);
+        track(CALL_SIGN, before == null ? null : before.callSign(), now.callSign(), vesselId, t, e, ctx, out);
+        track(IMO, before == null ? null : before.imo(), now.imo(), vesselId, t, e, ctx, out);
         if (Imo.isValid(now.imo()) && (before == null || !now.imo().equals(before.imo()))) {
             ctx.output(IMO_OBSERVATIONS, new ImoObservation(now.imo(), e.position().mmsi(), t));
         }
         current.update(now);
     }
 
-    private void track(String field, String oldValue, String newValue, String vesselId, EnrichedPosition e,
+    private void track(String field, String oldValue, String newValue, String vesselId, long t, EnrichedPosition e,
                        Context ctx, Collector<Event> out) throws Exception {
         if (newValue == null || newValue.equals(oldValue)) {
             return;
         }
-        long t = e.position().eventTimeMs();
         String mmsi = e.position().mmsi();
         IdentityObservation seen = observations.get(field + ":" + newValue);
         IdentityObservation updated = seen == null
@@ -95,7 +112,7 @@ public class IdentityFunction extends KeyedProcessFunction<String, EnrichedPosit
                     : new IdentityObservation(mmsi, field, oldValue, previous.firstSeenMs(), t);
             observations.put(field + ":" + oldValue, closed);
             ctx.output(OBSERVATIONS, closed);
-            out.collect(IdentityEvents.fieldChanged(vesselId, e.position(), closed, newValue));
+            out.collect(IdentityEvents.fieldChanged(vesselId, e.position(), t, closed, newValue));
             changes.inc();
         }
     }
