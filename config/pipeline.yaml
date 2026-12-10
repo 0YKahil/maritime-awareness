@@ -1,6 +1,7 @@
 watermark:
-  maxOutOfOrderness: 60s
-  idleTimeout: 2m
+  maxOutOfOrderness: 10s
+  idleTimeout: 10m
+  maxDrift: 2m
 vessel:
   maxImpliedSpeedKn: 50
 windows:

@@ -11,7 +11,7 @@ public record PipelineConfig(
         StateTtl stateTtl,
         Redis redis) {
 
-    public record Watermark(Duration maxOutOfOrderness, Duration idleTimeout) {}
+    public record Watermark(Duration maxOutOfOrderness, Duration idleTimeout, Duration maxDrift) {}
 
     public record Vessel(double maxImpliedSpeedKn) {}
 

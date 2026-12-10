@@ -10,18 +10,23 @@ import dev.maritime.common.ais.StaticInfo;
 import dev.maritime.flink.gap.GapSettings;
 import dev.maritime.flink.gap.GapSignal;
 import org.apache.flink.api.common.functions.OpenContext;
+import org.apache.flink.api.common.state.MapState;
+import org.apache.flink.api.common.state.MapStateDescriptor;
 import org.apache.flink.api.common.state.StateTtlConfig;
 import org.apache.flink.api.common.state.ValueState;
 import org.apache.flink.api.common.state.ValueStateDescriptor;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
+import org.apache.flink.api.common.typeinfo.Types;
 import org.apache.flink.metrics.Counter;
 import org.apache.flink.streaming.api.functions.co.KeyedCoProcessFunction;
 import org.apache.flink.util.Collector;
 import org.apache.flink.util.OutputTag;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 
-/** Keeps each vessel's last good position and latest static info, rejects impossible positions and signals AIS gaps. */
+/** Keeps each vessel's last good position and latest static info in event-time order, rejects impossible positions and signals AIS gaps. */
 public class VesselStateFunction extends KeyedCoProcessFunction<String, Position, StaticInfo, EnrichedPosition> {
 
     public static final OutputTag<Quarantined> QUARANTINE = new OutputTag<>("vessel-quarantine", TypeInformation.of(Quarantined.class));
@@ -39,6 +44,8 @@ public class VesselStateFunction extends KeyedCoProcessFunction<String, Position
     private transient ValueState<Long> cleanupTimer;
     private transient ValueState<Long> gapTimer;
     private transient ValueState<GapSignal> openGap;
+    private transient MapState<Long, List<Position>> bufferedPositions;
+    private transient MapState<Long, List<StaticInfo>> bufferedStatics;
 
     private transient Counter gapCandidates;
     private transient Counter leftRegion;
@@ -58,12 +65,35 @@ public class VesselStateFunction extends KeyedCoProcessFunction<String, Position
         cleanupTimer = getRuntimeContext().getState(new ValueStateDescriptor<>("cleanupTimer", Long.class));
         gapTimer = getRuntimeContext().getState(new ValueStateDescriptor<>("gapTimer", Long.class));
         openGap = getRuntimeContext().getState(new ValueStateDescriptor<>("openGap", GapSignal.class));
+        bufferedPositions = getRuntimeContext().getMapState(new MapStateDescriptor<>("bufferedPositions",
+                Types.LONG, Types.LIST(TypeInformation.of(Position.class))));
+        bufferedStatics = getRuntimeContext().getMapState(new MapStateDescriptor<>("bufferedStatics",
+                Types.LONG, Types.LIST(TypeInformation.of(StaticInfo.class))));
         gapCandidates = getRuntimeContext().getMetricGroup().counter("gapCandidates");
         leftRegion = getRuntimeContext().getMetricGroup().counter("gapsLeftRegion");
     }
 
     @Override
     public void processElement1(Position p, Context ctx, Collector<EnrichedPosition> out) throws Exception {
+        if (p.eventTimeMs() <= ctx.timerService().currentWatermark()) {
+            handlePosition(p, ctx, out);
+            return;
+        }
+        buffer(bufferedPositions, p.eventTimeMs(), p);
+        ctx.timerService().registerEventTimeTimer(p.eventTimeMs());
+    }
+
+    @Override
+    public void processElement2(StaticInfo s, Context ctx, Collector<EnrichedPosition> out) throws Exception {
+        if (s.eventTimeMs() <= ctx.timerService().currentWatermark()) {
+            handleStatic(s, ctx);
+            return;
+        }
+        buffer(bufferedStatics, s.eventTimeMs(), s);
+        ctx.timerService().registerEventTimeTimer(s.eventTimeMs());
+    }
+
+    private void handlePosition(Position p, Context ctx, Collector<EnrichedPosition> out) throws Exception {
         Position prev = lastGood.value();
         if (prev != null) {
             if (p.eventTimeMs() < prev.eventTimeMs()) {
@@ -90,8 +120,7 @@ public class VesselStateFunction extends KeyedCoProcessFunction<String, Position
         resetCleanupTimer(ctx, p.eventTimeMs());
     }
 
-    @Override
-    public void processElement2(StaticInfo s, Context ctx, Collector<EnrichedPosition> out) throws Exception {
+    private void handleStatic(StaticInfo s, Context ctx) throws Exception {
         StaticInfo current = lastStatic.value();
         if (current == null || s.eventTimeMs() >= current.eventTimeMs()) {
             lastStatic.update(s);
@@ -101,6 +130,12 @@ public class VesselStateFunction extends KeyedCoProcessFunction<String, Position
 
     @Override
     public void onTimer(long timestamp, OnTimerContext ctx, Collector<EnrichedPosition> out) throws Exception {
+        for (StaticInfo s : takeDue(bufferedStatics, timestamp)) {
+            handleStatic(s, ctx);
+        }
+        for (Position p : takeDue(bufferedPositions, timestamp)) {
+            handlePosition(p, ctx, out);
+        }
         Long gapAt = gapTimer.value();
         if (gapAt != null && gapAt == timestamp) {
             gapTimer.clear();
@@ -113,11 +148,40 @@ public class VesselStateFunction extends KeyedCoProcessFunction<String, Position
             lastStatic.clear();
             cleanupTimer.clear();
             openGap.clear();
-            if (gapTimer.value() != null) {
-                ctx.timerService().deleteEventTimeTimer(gapTimer.value());
-                gapTimer.clear();
+            Long gapAtCleanup = gapTimer.value();
+            gapTimer.clear();
+            if (gapAtCleanup != null) {
+                deleteTimerIfUnused(ctx, gapAtCleanup);
             }
         }
+    }
+
+    /** Timers are shared by time, so one is only deleted when no gap, cleanup or buffered input still needs it. */
+    private void deleteTimerIfUnused(Context ctx, long t) throws Exception {
+        boolean needed = Long.valueOf(t).equals(gapTimer.value()) || Long.valueOf(t).equals(cleanupTimer.value())
+                || bufferedPositions.contains(t) || bufferedStatics.contains(t);
+        if (!needed) {
+            ctx.timerService().deleteEventTimeTimer(t);
+        }
+    }
+
+    private static <T> void buffer(MapState<Long, List<T>> buffer, long t, T value) throws Exception {
+        List<T> at = buffer.get(t);
+        if (at == null) {
+            at = new ArrayList<>();
+        }
+        at.add(value);
+        buffer.put(t, at);
+    }
+
+    /** Every buffered time has its own timer and timers fire in order, so only the timer's own time is due. */
+    private static <T> List<T> takeDue(MapState<Long, List<T>> buffer, long t) throws Exception {
+        List<T> due = buffer.get(t);
+        if (due == null) {
+            return List.of();
+        }
+        buffer.remove(t);
+        return due;
     }
 
     private void openGap(OnTimerContext ctx) throws Exception {
@@ -149,8 +213,8 @@ public class VesselStateFunction extends KeyedCoProcessFunction<String, Position
     private void resetGapTimer(Context ctx, Position p) throws Exception {
         Long previous = gapTimer.value();
         if (previous != null) {
-            ctx.timerService().deleteEventTimeTimer(previous);
             gapTimer.clear();
+            deleteTimerIfUnused(ctx, previous);
         }
         if (p.sogKn() != null && p.sogKn() > gaps.minPriorSpeedKn()) {
             long at = p.eventTimeMs() + gaps.minGapMs();
@@ -180,11 +244,11 @@ public class VesselStateFunction extends KeyedCoProcessFunction<String, Position
         if (previous != null && previous >= next) {
             return;
         }
+        cleanupTimer.update(next);
         if (previous != null) {
-            ctx.timerService().deleteEventTimeTimer(previous);
+            deleteTimerIfUnused(ctx, previous);
         }
         ctx.timerService().registerEventTimeTimer(next);
-        cleanupTimer.update(next);
     }
 
     private static Quarantined quarantine(QuarantineReason reason, Position p, String detail) {

@@ -42,7 +42,8 @@ public final class VesselJob {
         String groupId = args.get("group-id", "vessel-job");
         MaritimeConfig config = ConfigLoader.load(Path.of(args.get("config-dir", "config")), args.get("region", "gulf-of-finland"));
         GapSettings gaps = GapSettings.from(config);
-        var watermarks = EventTime.fromKafkaTimestamp(config.pipeline().watermark().maxOutOfOrderness(), config.pipeline().watermark().idleTimeout());
+        var wm = config.pipeline().watermark();
+        var watermarks = EventTime.fromKafkaTimestamp(wm.maxOutOfOrderness(), wm.idleTimeout(), "vessel-inputs", wm.maxDrift());
 
         var env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.enableCheckpointing(30_000);
