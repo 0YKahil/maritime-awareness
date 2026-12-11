@@ -135,6 +135,13 @@ To rebuild everything from the recorded raw data (after changing a threshold or 
 ```
 This cancels the jobs, clears their output and replays the cleaning job and then the vessel job. Running it twice on the same data gives the same events.
 
+### **Unattended recording**
+To keep the ingestor running for days without supervision:
+```bash
+./scripts/watchdog.ps1
+```
+It checks every minute, starts the Docker services if they stop, and restarts the ingestor if it crashes or goes 5 minutes without writing to Kafka. Output goes to `logs/`. Registering it as a scheduled task that runs at logon also brings it back after a reboot.
+
 ### **Tests**
 ```bash
 ./gradlew test
@@ -169,6 +176,9 @@ There are around 100 tests, including Flink test harnesses for the stateful part
 - Live API that streams vessels, events and feed status to the browser (Spring Boot, SSE)
 - **Live map** with sanctioned and shadow fleet vessels, AIS gaps, vessel details and the event feed
 - **Replay** of the last 2 hours of traffic with trails
+
+### v0.7.1 - 11 December 2026
+- `watchdog.ps1` keeps the ingestor and Docker services running unattended
 
 ### v0.7.0 - 10 December 2026
 - Identity changes only count once the new value has held for an hour
