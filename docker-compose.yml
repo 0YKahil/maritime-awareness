@@ -22,30 +22,53 @@ services:
     volumes:
       - kafka-data:/var/lib/kafka/data
 
+  flink-checkpoints-init:
+    image: flink:2.3.1-java21
+    user: root
+    command: ["chown", "-R", "flink:flink", "/flink/checkpoints"]
+    volumes:
+      - flink-checkpoints:/flink/checkpoints
+
   jobmanager:
     image: flink:2.3.1-java21
     container_name: jobmanager
     command: jobmanager
+    depends_on:
+      flink-checkpoints-init:
+        condition: service_completed_successfully
     ports:
       - "8081:8081"
     environment:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: jobmanager
         jobmanager.memory.process.size: 1024m
+        execution.checkpointing.storage: filesystem
+        execution.checkpointing.dir: file:///flink/checkpoints
     volumes:
       - ./flink-jobs/build/libs:/jobs:ro
       - ./config:/config:ro
+      - flink-checkpoints:/flink/checkpoints
 
   taskmanager:
     image: flink:2.3.1-java21
     container_name: taskmanager
     command: taskmanager
-    depends_on: [jobmanager]
+    depends_on:
+      jobmanager:
+        condition: service_started
+      flink-checkpoints-init:
+        condition: service_completed_successfully
     environment:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: jobmanager
         taskmanager.numberOfTaskSlots: 4
-        taskmanager.memory.process.size: 2048m
+        taskmanager.memory.process.size: 3072m
+        taskmanager.memory.managed.fraction: 0.1
+        execution.checkpointing.storage: filesystem
+        execution.checkpointing.dir: file:///flink/checkpoints
+    volumes:
+      - flink-checkpoints:/flink/checkpoints
 
 volumes:
   kafka-data:
+  flink-checkpoints:

@@ -51,10 +51,13 @@ A vessel that stopped transmitting while moving:
 - Keeps per vessel state in Flink and rejects positions that are out of order, duplicated or **physically impossible** (implied speed calculated with the Haversine formula https://en.wikipedia.org/wiki/Haversine_formula)
 - Detects **AIS gaps** with a coverage check ([see here](#Coverage-Check)) so ships that just sailed out of range aren't flagged
 - Matches every vessel against **6,300+ sanctioned and shadow fleet vessels** from OpenSanctions using IMO, MMSI and fuzzy name matching (Jaro-Winkler)
-- Resolves every ship's MMSI, IMO, name and call sign reports into **one vessel per IMO**, and flags name, call sign and IMO changes
+- Resolves every ship's MMSI, IMO, name and call sign reports into **one vessel per IMO**, and flags name, call sign and IMO changes once the new value has held for an hour (corrupted radio messages flip names back and forth for a few minutes)
+- Processes each vessel's positions and ship info in **event time order**, so reprocessing the recorded data gives exactly the same events as the first run
 - Every clean record keeps a reference back to the exact raw Kafka message it came from
 
 Fun fact: while testing the speed filter two "ships" kept getting rejected for moving at over 200 knots on perfectly smooth tracks. They turned out to be **aircraft with AIS transponders**.
+
+Another one: near Primorsk a tanker reporting itself as **moored** kept showing up driving perfect 5km circles at a constant 102 knots. That's **GPS spoofing**, which is common in the eastern Gulf of Finland, and the speed filter rejects those positions instead of drawing the circles on the map.
 
 # Coverage Check
 ### An AIS gap is when a moving ship stops transmitting for more than 2 hours. The problem is that a ship also goes quiet when it sails out of receiver range, or when the feed itself goes down.
@@ -125,6 +128,13 @@ Only IMO and MMSI matches create an alert. A lot of ships share names like ATLAS
 
 The thresholds (gap length, speed limits, name score etc.) and the region can be changed in `config/pipeline.yaml` and `config/regions/`.
 
+### **Reprocessing**
+To rebuild everything from the recorded raw data (after changing a threshold or fixing a bug):
+```bash
+./scripts/reprocess.ps1
+```
+This cancels the jobs, clears their output and replays the cleaning job and then the vessel job. Running it twice on the same data gives the same events.
+
 ### **Tests**
 ```bash
 ./gradlew test
@@ -159,3 +169,9 @@ There are around 100 tests, including Flink test harnesses for the stateful part
 - Live API that streams vessels, events and feed status to the browser (Spring Boot, SSE)
 - **Live map** with sanctioned and shadow fleet vessels, AIS gaps, vessel details and the event feed
 - **Replay** of the last 2 hours of traffic with trails
+
+### v0.7.0 - 10 December 2026
+- Identity changes only count once the new value has held for an hour
+- **Event time ordering** for positions and ship info, so replays match exactly
+- `reprocess.ps1` to rebuild every derived topic from the raw recording
+- Flink checkpoints stored on disk instead of in memory
