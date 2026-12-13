@@ -33,6 +33,9 @@ const NAV_STATUS: Record<number, string> = {
   6: "Aground",
   7: "Engaged in fishing",
   8: "Under way sailing",
+  11: "Towing astern",
+  12: "Pushing ahead or towing alongside",
+  14: "AIS-SART active",
 };
 
 export function navStatusLabel(status: number | null): string | null {
