@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLive } from "./useLive";
 import { Header } from "./Header";
 import { MapView } from "./MapView";
@@ -21,6 +21,15 @@ export function App() {
   const [focus, setFocus] = useState<{ lat: number; lon: number; key: number } | null>(null);
 
   const select = useCallback((mmsi: string) => setSelected(mmsi), []);
+
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelected(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected]);
 
   const selectEvent = (e: MaritimeEvent) => {
     const v = live.vessels.get(e.mmsi);
