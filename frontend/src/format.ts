@@ -5,6 +5,7 @@ export function shipTypeLabel(type: number | null): string {
   if (type === 30) return "Fishing";
   if (type === 31 || type === 32 || type === 52) return "Tug";
   if (type === 33) return "Dredger";
+  if (type === 34) return "Diving operations";
   if (type === 35) return "Military";
   if (type === 36) return "Sailing";
   if (type === 37) return "Pleasure craft";
@@ -12,7 +13,10 @@ export function shipTypeLabel(type: number | null): string {
   if (type === 50) return "Pilot vessel";
   if (type === 51) return "Search and rescue";
   if (type === 53) return "Port tender";
+  if (type === 54) return "Anti-pollution";
   if (type === 55) return "Law enforcement";
+  if (type === 58) return "Medical transport";
+  if (type >= 20 && type <= 29) return "Wing in ground";
   if (type >= 60 && type <= 69) return "Passenger";
   if (type >= 70 && type <= 79) return "Cargo";
   if (type >= 80 && type <= 89) return "Tanker";
