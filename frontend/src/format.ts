@@ -63,7 +63,8 @@ export function ago(ms: number, now = Date.now()): string {
   const m = Math.round(s / 60);
   if (m < 60) return `${m} min ago`;
   const h = Math.floor(m / 60);
-  return `${h} h ${m % 60} min ago`;
+  if (h < 24) return `${h} h ${m % 60} min ago`;
+  return `${Math.floor(h / 24)} d ${h % 24} h ago`;
 }
 
 export function knots(v: number | null): string {
