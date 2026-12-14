@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import type { LiveVessel, VesselDetail } from "./types";
-import { ago, datasetLabel, groupListings, degrees, eventLabel, eventSummary, eventTone, knots, navStatusLabel, shipTypeLabel, utcShort, utcTime, vesselLabel } from "./format";
+import { ago, datasetLabel, groupListings, degrees, eventLabel, eventSummary, eventTone, knots, navStatusLabel, shipTypeLabel, utcDateTime, utcShort, utcTime, vesselLabel } from "./format";
 
 interface Props {
   mmsi: string;
@@ -81,7 +81,7 @@ export function VesselPanel({ mmsi, live, onClose }: Props) {
               <dt>Speed</dt><dd className="num">{knots(v.sogKn)}</dd>
               <dt>Course</dt><dd className="num">{degrees(v.cogDeg)}</dd>
               {navStatusLabel(v.navStat) && (<><dt>Status</dt><dd>{navStatusLabel(v.navStat)}</dd></>)}
-              <dt>Last report</dt><dd>{ago(v.lastSeenMs)}</dd>
+              <dt>Last report</dt><dd title={utcDateTime(v.lastSeenMs)}>{ago(v.lastSeenMs)}</dd>
               <dt>Position</dt><dd className="num">{v.lat.toFixed(4)}, {v.lon.toFixed(4)}</dd>
             </dl>
           </section>
@@ -136,7 +136,7 @@ export function VesselPanel({ mmsi, live, onClose }: Props) {
                   <li key={e.eventId} className="event event-static">
                     <span className="event-meta">
                       <span className={`event-type tone-${eventTone(e.type)}`}>{eventLabel(e)}</span>
-                      <span className="event-time num">{utcTime(e.endMs ?? e.startMs)} UTC</span>
+                      <span className="event-time num" title={utcDateTime(e.endMs ?? e.startMs)}>{utcTime(e.endMs ?? e.startMs)} UTC</span>
                     </span>
                     <span className="event-text">{eventSummary(e)}</span>
                   </li>

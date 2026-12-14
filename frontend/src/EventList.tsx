@@ -1,5 +1,5 @@
 import type { MaritimeEvent } from "./types";
-import { eventLabel, eventSummary, eventTone, utcTime } from "./format";
+import { eventLabel, eventSummary, eventTone, utcDateTime, utcTime } from "./format";
 
 interface Props {
   events: MaritimeEvent[];
@@ -27,7 +27,7 @@ export function EventList({ events, loading, onSelect }: Props) {
               <button className="event" onClick={() => onSelect(e)}>
                 <span className="event-meta">
                   <span className={`event-type tone-${eventTone(e.type)}`}>{eventLabel(e)}</span>
-                  <span className="event-time num">{utcTime(e.endMs ?? e.startMs)} UTC</span>
+                  <span className="event-time num" title={utcDateTime(e.endMs ?? e.startMs)}>{utcTime(e.endMs ?? e.startMs)} UTC</span>
                 </span>
                 <span className="event-text">{eventSummary(e)}</span>
               </button>
