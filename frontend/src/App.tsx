@@ -26,6 +26,11 @@ export function App() {
     localStorage.setItem("listedOnly", String(listedOnly));
   }, [listedOnly]);
 
+  const sanctioned = live.stats?.sanctionedInView ?? 0;
+  useEffect(() => {
+    document.title = sanctioned > 0 ? `(${sanctioned}) Maritime Awareness · Gulf of Finland` : "Maritime Awareness · Gulf of Finland";
+  }, [sanctioned]);
+
   useEffect(() => {
     if (!selected) return;
     const onKey = (e: KeyboardEvent) => {
