@@ -17,10 +17,14 @@ export function App() {
     [replay.tracks, replay.status === "off", replay.clock],
   );
   const [selected, setSelected] = useState<string | null>(null);
-  const [listedOnly, setListedOnly] = useState(false);
+  const [listedOnly, setListedOnly] = useState(() => localStorage.getItem("listedOnly") === "true");
   const [focus, setFocus] = useState<{ lat: number; lon: number; key: number } | null>(null);
 
   const select = useCallback((mmsi: string) => setSelected(mmsi), []);
+
+  useEffect(() => {
+    localStorage.setItem("listedOnly", String(listedOnly));
+  }, [listedOnly]);
 
   useEffect(() => {
     if (!selected) return;
