@@ -1,5 +1,6 @@
+import { useState } from "react";
 import type { MaritimeEvent } from "./types";
-import { eventLabel, eventSummary, eventTone, utcDateTime, utcTime } from "./format";
+import { EVENT_LABEL, eventLabel, eventSummary, eventTone, utcDateTime, utcTime } from "./format";
 
 interface Props {
   events: MaritimeEvent[];
@@ -8,11 +9,21 @@ interface Props {
 }
 
 export function EventList({ events, loading, onSelect }: Props) {
+  const [type, setType] = useState<string | null>(null);
+  const shown = type ? events.filter((e) => e.type === type) : events;
   return (
     <section className="section section-fill">
       <h2 className="section-title">
         Events <span className="section-count num">{events.length}</span>
       </h2>
+      <div className="filters" role="group" aria-label="Filter events by type">
+        <button className={type == null ? "filter-on" : ""} onClick={() => setType(null)}>All</button>
+        {Object.entries(EVENT_LABEL).map(([t, label]) => (
+          <button key={t} className={type === t ? "filter-on" : ""} onClick={() => setType(type === t ? null : t)}>
+            {label}
+          </button>
+        ))}
+      </div>
       {loading ? (
         <p className="muted">Loading events</p>
       ) : events.length === 0 ? (
@@ -20,9 +31,11 @@ export function EventList({ events, loading, onSelect }: Props) {
           No events yet. Sanctions alerts appear as soon as a listed vessel reports a position. AIS gaps need at least two hours
           of silence from a moving vessel before they can be confirmed.
         </p>
+      ) : shown.length === 0 ? (
+        <p className="muted">No events of this type yet.</p>
       ) : (
         <ol className="events">
-          {events.map((e) => (
+          {shown.map((e) => (
             <li key={e.eventId}>
               <button className="event" onClick={() => onSelect(e)}>
                 <span className="event-meta">
