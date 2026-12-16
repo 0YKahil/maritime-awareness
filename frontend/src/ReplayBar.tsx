@@ -1,9 +1,23 @@
+import { useEffect } from "react";
 import { History, Pause, Play, X } from "lucide-react";
 import { SPEEDS, type Replay } from "./useReplay";
 import { utcTime } from "./format";
 
 export function ReplayBar({ replay }: { replay: Replay }) {
   const { status, tracks } = replay;
+  const active = status === "playing" || status === "paused";
+
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.target instanceof HTMLInputElement) return;
+      e.preventDefault();
+      if (status === "playing") replay.pause();
+      else replay.play();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, status, replay.play, replay.pause]);
 
   if (status === "off" || status === "error" || status === "loading") {
     return (
