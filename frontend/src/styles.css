@@ -438,6 +438,20 @@ input:focus-visible {
   font-size: 13px;
 }
 
+.copy {
+  margin-left: 6px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.copy:hover {
+  color: var(--primary);
+}
+
 .link {
   display: inline-flex;
   align-items: center;

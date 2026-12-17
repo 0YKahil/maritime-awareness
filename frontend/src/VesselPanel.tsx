@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, Check, Copy, ExternalLink } from "lucide-react";
 import type { LiveVessel, VesselDetail } from "./types";
 import { ago, datasetLabel, groupListings, degrees, eventLabel, eventSummary, eventTone, knots, navStatusLabel, shipTypeLabel, utcDateTime, utcShort, utcTime, vesselLabel } from "./format";
 
@@ -16,6 +16,14 @@ const FIELD_ORDER = ["NAME", "CALL_SIGN", "IMO"];
 
 export function VesselPanel({ mmsi, live, onClose }: Props) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [copied, setCopied] = useState(false);
+
+  const copyMmsi = () => {
+    void navigator.clipboard.writeText(mmsi).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -73,7 +81,13 @@ export function VesselPanel({ mmsi, live, onClose }: Props) {
                     : "Not on any list"}
             </p>
             <dl className="fields">
-              <dt>MMSI</dt><dd className="num">{v.mmsi}</dd>
+              <dt>MMSI</dt>
+              <dd className="num">
+                {v.mmsi}
+                <button className="copy" onClick={copyMmsi} aria-label="Copy MMSI" title="Copy MMSI">
+                  {copied ? <Check size={13} strokeWidth={1.75} /> : <Copy size={13} strokeWidth={1.75} />}
+                </button>
+              </dd>
               <dt>IMO</dt><dd className="num">{v.imo ?? "Not reported"}</dd>
               <dt>Call sign</dt><dd className="num">{v.callSign ?? "Not reported"}</dd>
               <dt>Flag</dt><dd>{v.flag ?? "Unknown"}</dd>
