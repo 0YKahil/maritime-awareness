@@ -44,7 +44,7 @@ export function ReplayBar({ replay }: { replay: Replay }) {
       <div className="replay-time">
         <span className="replay-label">Replay</span>
         <span className="num">{utcTime(replay.timeMs)} UTC</span>
-        <span className="num muted">+{minutesIn} min</span>
+        <span className="num muted">+{minutesIn} min · {tracks!.tracks.length} vessels</span>
       </div>
       <input
         className="scrubber"
