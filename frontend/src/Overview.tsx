@@ -17,6 +17,7 @@ function Row({ label, value, tone }: { label: string; value: string; tone?: stri
 
 export function Overview({ stats, listedOnly, onListedOnly }: Props) {
   const v = (n: number | undefined) => (n == null ? "–" : n.toLocaleString("en-US"));
+  const listed = stats ? stats.sanctionedInView + stats.shadowFleetInView : null;
   return (
     <section className="section">
       <h2 className="section-title">Last 30 minutes</h2>
@@ -33,7 +34,9 @@ export function Overview({ stats, listedOnly, onListedOnly }: Props) {
       </dl>
       <div className="toggle" role="group" aria-label="Vessels shown on map">
         <button className={!listedOnly ? "toggle-on" : ""} onClick={() => onListedOnly(false)}>All vessels</button>
-        <button className={listedOnly ? "toggle-on" : ""} onClick={() => onListedOnly(true)}>Listed only</button>
+        <button className={listedOnly ? "toggle-on" : ""} onClick={() => onListedOnly(true)}>
+          Listed only{listed != null && <span className="num"> ({listed})</span>}
+        </button>
       </div>
     </section>
   );
