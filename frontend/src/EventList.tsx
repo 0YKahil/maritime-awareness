@@ -14,7 +14,7 @@ export function EventList({ events, loading, onSelect }: Props) {
   return (
     <section className="section section-fill">
       <h2 className="section-title">
-        Events <span className="section-count num">{events.length}</span>
+        Events <span className="section-count num">{type ? `${shown.length} of ${events.length}` : events.length}</span>
       </h2>
       <div className="filters" role="group" aria-label="Filter events by type">
         <button className={type == null ? "filter-on" : ""} onClick={() => setType(null)}>All</button>
