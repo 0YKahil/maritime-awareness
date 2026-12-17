@@ -465,6 +465,10 @@ input:focus-visible {
   text-decoration: underline;
 }
 
+.vessel-link {
+  margin-top: var(--s3);
+}
+
 .history {
   width: 100%;
   border-collapse: collapse;

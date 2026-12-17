@@ -98,6 +98,9 @@ export function VesselPanel({ mmsi, live, onClose }: Props) {
               <dt>Last report</dt><dd title={utcDateTime(v.lastSeenMs)}>{ago(v.lastSeenMs)}</dd>
               <dt>Position</dt><dd className="num">{v.lat.toFixed(4)}, {v.lon.toFixed(4)}</dd>
             </dl>
+            <a className="link vessel-link" href={`https://www.marinetraffic.com/en/ais/details/ships/mmsi:${v.mmsi}`} target="_blank" rel="noreferrer">
+              View on MarineTraffic <ExternalLink size={13} strokeWidth={1.75} aria-hidden />
+            </a>
           </section>
 
           {detail && detail.sanctionsMatches.length > 0 && (
