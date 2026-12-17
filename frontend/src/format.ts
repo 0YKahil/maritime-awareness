@@ -78,8 +78,11 @@ export function knots(v: number | null): string {
   return v == null ? "Not reported" : `${v.toFixed(1)} kn`;
 }
 
+const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
 export function degrees(v: number | null): string {
-  return v == null ? "Not reported" : `${Math.round(v)}°`;
+  if (v == null) return "Not reported";
+  return `${Math.round(v)}° ${COMPASS[Math.round(v / 45) % 8]}`;
 }
 
 export const EVENT_LABEL: Record<string, string> = {
