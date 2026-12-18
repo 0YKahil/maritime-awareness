@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import type { LiveStats } from "./types";
+import { utcTime } from "./format";
 import type { Connection } from "./useLive";
 
 interface Props {
@@ -28,11 +30,18 @@ function feedText(stats: LiveStats | null, connection: Connection): { tone: stri
 
 export function Header({ stats, connection }: Props) {
   const feed = feedText(stats, connection);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
   return (
     <header className="header">
       <div className="header-title">
         <span className="wordmark">Maritime Awareness</span>
         <span className="header-region">Gulf of Finland</span>
+        <span className="header-region num">{utcTime(now)} UTC</span>
       </div>
       <div className={`feed feed-${feed.tone}`} role="status">
         <span className="feed-mark" aria-hidden />
