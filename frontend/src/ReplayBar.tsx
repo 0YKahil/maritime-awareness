@@ -10,14 +10,17 @@ export function ReplayBar({ replay }: { replay: Replay }) {
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || e.target instanceof HTMLInputElement) return;
+      if (e.target instanceof HTMLInputElement) return;
+      const speed = SPEEDS[Number(e.key) - 1];
+      if (speed) return replay.setSpeed(speed);
+      if (e.code !== "Space") return;
       e.preventDefault();
       if (status === "playing") replay.pause();
       else replay.play();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, status, replay.play, replay.pause]);
+  }, [active, status, replay.play, replay.pause, replay.setSpeed]);
 
   if (status === "off" || status === "error" || status === "loading") {
     return (
@@ -58,7 +61,7 @@ export function ReplayBar({ replay }: { replay: Replay }) {
       />
       <div className="speeds" role="group" aria-label="Playback speed">
         {SPEEDS.map((s) => (
-          <button key={s} className={s === replay.speed ? "speed-on num" : "num"} onClick={() => replay.setSpeed(s)}>
+          <button key={s} className={s === replay.speed ? "speed-on num" : "num"} onClick={() => replay.setSpeed(s)} title={`Key ${SPEEDS.indexOf(s) + 1}`}>
             {s}×
           </button>
         ))}
