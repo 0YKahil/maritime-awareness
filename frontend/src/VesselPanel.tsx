@@ -133,7 +133,9 @@ export function VesselPanel({ mmsi, live, onClose }: Props) {
               <h2 className="section-title">Reported identity</h2>
               <table className="history">
                 <tbody>
-                  {[...detail.identityHistory].sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field)).map((o) => (
+                  {[...detail.identityHistory]
+                    .sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field) || b.firstSeenMs - a.firstSeenMs)
+                    .map((o) => (
                     <tr key={o.field + o.value}>
                       <th>{FIELD_LABEL[o.field]}</th>
                       <td className="num">{o.value}</td>
