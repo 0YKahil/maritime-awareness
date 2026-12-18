@@ -625,3 +625,12 @@ input:focus-visible {
     flex-wrap: wrap;
   }
 }
+
+@media (max-width: 600px) {
+  .header-region {
+    display: none;
+  }
+  .feed {
+    font-size: 12px;
+  }
+}
