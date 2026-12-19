@@ -44,7 +44,7 @@ while ($true) {
             Write-Log "docker not reachable"
         } elseif (@('kafka', 'jobmanager', 'taskmanager') | Where-Object { $running -notcontains $_ }) {
             Write-Log "containers missing, running docker compose up -d"
-            docker compose -f "$root\docker-compose.yml" up -d 2>$null | Out-Null
+            docker compose -f "$root\docker-compose.yml" up -d kafka jobmanager taskmanager 2>$null | Out-Null
         }
 
         if (-not (Get-Ingestor)) {

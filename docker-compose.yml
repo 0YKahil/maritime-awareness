@@ -69,6 +69,72 @@ services:
     volumes:
       - flink-checkpoints:/flink/checkpoints
 
+  topics:
+    image: apache/kafka:4.4.0
+    command: ["bash", "/create-topics.sh"]
+    depends_on:
+      - kafka
+    volumes:
+      - ./scripts/create-topics.sh:/create-topics.sh:ro
+
+  ingestor:
+    build:
+      context: .
+      target: ingestor
+    restart: unless-stopped
+    depends_on:
+      topics:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+    volumes:
+      - ./config:/app/config:ro
+
+  reference-loader:
+    build:
+      context: .
+      target: reference-loader
+    depends_on:
+      topics:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+
+  jobs:
+    build:
+      context: .
+      target: jobs
+    depends_on:
+      topics:
+        condition: service_completed_successfully
+      jobmanager:
+        condition: service_started
+      taskmanager:
+        condition: service_started
+    volumes:
+      - ./config:/config:ro
+
+  api:
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    depends_on:
+      topics:
+        condition: service_completed_successfully
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "5173:80"
+
 volumes:
   kafka-data:
   flink-checkpoints:
