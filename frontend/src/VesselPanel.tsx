@@ -94,6 +94,7 @@ export function VesselPanel({ mmsi, live, onClose }: Props) {
               <dt>Type</dt><dd>{shipTypeLabel(v.shipType)}{v.lengthM ? `, ${Math.round(v.lengthM)} m` : ""}</dd>
               <dt>Speed</dt><dd className="num">{knots(v.sogKn)}</dd>
               <dt>Course</dt><dd className="num">{degrees(v.cogDeg)}</dd>
+              {v.headingDeg != null && (<><dt>Heading</dt><dd className="num">{degrees(v.headingDeg)}</dd></>)}
               {navStatusLabel(v.navStat) && (<><dt>Status</dt><dd>{navStatusLabel(v.navStat)}</dd></>)}
               <dt>Last report</dt><dd title={utcDateTime(v.lastSeenMs)}>{ago(v.lastSeenMs)}</dd>
               <dt>Position</dt><dd className="num">{v.lat.toFixed(4)}, {v.lon.toFixed(4)}</dd>
