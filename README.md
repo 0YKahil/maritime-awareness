@@ -185,3 +185,8 @@ There are around 100 tests, including Flink test harnesses for the stateful part
 - **Event time ordering** for positions and ship info, so replays match exactly
 - `reprocess.ps1` to rebuild every derived topic from the raw recording
 - Flink checkpoints stored on disk instead of in memory
+
+### v0.8.0 - 18 December 2026
+- **Event filters** by type in the sidebar
+- Keyboard shortcuts: Escape closes the vessel panel, space and 1–3 control the replay
+- Vessel panel shows heading, compass direction and a MarineTraffic link
